@@ -49,7 +49,7 @@ internal static class SettingsSync
 
         Step(Changed("general."), "the General tab", () => BotUi.Run(() => ShowGeneral(Changed("general.autoLogin"))));
         Step(Changed("log."), "the Log tab", () => BotUi.Run(ShowLog));
-        Step(Changed("training."), "the Training tab", () => BotUi.Run(ShowTraining));
+        Step(Changed("training."), "the Training tab", () => BotUi.Run(() => ShowTraining(Changed("training.walkbackFile"))));
         Step(Changed("skills."), "the Skills tab", () => BotUi.Run(ShowSkills));
         Step(
             Changed("protection."),
@@ -117,7 +117,7 @@ internal static class SettingsSync
     private static void ShowLog() =>
         BotUi.Show(Upstream.LogView.Get(), Upstream.LogEnabled, GlobalConfig.Profile.Bot.EnableLog);
 
-    private static void ShowTraining()
+    private static void ShowTraining(bool script)
     {
         var view = Upstream.TrainingView.Get();
         // Loading only moves types into a group, so start with all of them out.
@@ -125,7 +125,9 @@ internal static class SettingsSync
             foreach (ListViewItem item in avoidance.Items)
                 item.Group = avoidance.Groups["grpNone"];
         Reload(view, Upstream.TrainingLoaded, Upstream.TrainingLoadSettings);
-        Upstream.TrainingShowArea.Call(view);
+        // This also writes the radius it shows back, so only when there is something new to show.
+        if (script)
+            Upstream.TrainingShowTexts.Call(view);
     }
 
     private static void ShowSkills()

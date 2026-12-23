@@ -64,7 +64,7 @@ internal static class Upstream
     public static readonly Member TrainingView = new("RSBot.Training.Views.View", "Instance");
     public static readonly Member TrainingLoaded = new("RSBot.Training.Views.Main", "_settingsLoaded");
     public static readonly Member TrainingLoadSettings = new("RSBot.Training.Views.Main", "LoadSettings", 0);
-    public static readonly Member TrainingShowArea = new("RSBot.Training.Views.Main", "OnLoadCharacter", 0);
+    public static readonly Member TrainingShowTexts = new("RSBot.Training.Views.Main", "OnLoadCharacter", 0);
     public static readonly Member TrainingAvoidance = new("RSBot.Training.Views.Main", "lvAvoidance");
     public static readonly Member FetchNavLinks = new("RSBot.Training.Bot.NavigationManager", "FetchRemoteLinkageData", 0);
 

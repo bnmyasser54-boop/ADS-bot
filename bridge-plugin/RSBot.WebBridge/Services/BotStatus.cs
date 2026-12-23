@@ -23,7 +23,7 @@ internal static class BotStatus
     {
         var player = Game.Player;
         var position = player?.Movement.Source ?? default;
-        var area = BotSettings.HasCharacter ? TrainingAreas.Active : null;
+        var area = BotSettings.HasCharacter ? TrainingAreas.Placed : null;
         var center = area == null ? default : TrainingAreas.PositionOf(area);
         var running = Kernel.Bot?.Running == true;
 

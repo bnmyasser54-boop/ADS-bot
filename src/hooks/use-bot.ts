@@ -46,7 +46,10 @@ export function useSetting<V>(path: SettingPath<V>) {
   return [value, setValue] as const;
 }
 
-/** Known skills as options for a select, with "None" first. "self" takes everything that works on the character. */
+/**
+ * Known skills as options for a select, with "None" first. "self" takes everything
+ * that works on the character. The bot doesn't resurrect with outdated skills.
+ */
 export function useSkillOptions(wanted: Skill["kind"] | "self") {
   const { skills } = useBotData();
 
@@ -54,7 +57,9 @@ export function useSkillOptions(wanted: Skill["kind"] | "self") {
     () => [
       { value: 0, label: "None" },
       ...skills
-        .filter((skill) => (wanted === "self" ? skill.self : skill.kind === wanted))
+        .filter(({ self, kind, outdated }) =>
+          wanted === "self" ? self : kind === wanted && !(kind === "resurrection" && outdated),
+        )
         .map(({ id, name }) => ({ value: id, label: name })),
     ],
     [skills, wanted],

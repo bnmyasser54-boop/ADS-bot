@@ -162,15 +162,17 @@ internal static class Checks
 
     public static async Task RunAsync(string output)
     {
+        // The list fills itself when the class is first used.
+        RuntimeHelpers.RunClassConstructor(typeof(Upstream).TypeHandle);
         foreach (var member in Member.All.Where(member => !member.Exists))
             Program.Check($"OasisBot has {member}", false);
-        Program.Check("The list of OasisBot members isn't empty", Member.All.Count > 100);
+        Program.Check("The list of OasisBot members isn't empty", Member.All.Count > 100, $"It has {Member.All.Count}");
 
         await Server();
         await WithoutCharacter();
         Login();
-        await Settings();
         await Areas();
+        await Settings();
         await Account();
         await Feeds();
         await Items();
@@ -227,6 +229,7 @@ internal static class Checks
                 Basic_Level = 1,
                 Basic_Activity = activity,
                 ReqCommon_Mastery1 = 1,
+                ReqCommon_MasteryLevel1 = 40,
                 Action_ActionDuration = third == 500 ? 0 : 100,
                 TargetEtc_SelectDeadBody = dead,
             };
@@ -451,6 +454,12 @@ internal static class Checks
                 $"Expected {x}, {y}, {radius}, got {bot.Position.X}, {bot.Position.Y}, {bot.Radius}"
             );
         }
+
+        // The bot's window adds an empty area for a new character.
+        PlayerConfig.Profile.Training.Areas.Clear();
+        Program.Check("No area is on the map until there is one", (await Program.Get("status"))["trainingArea"] == null);
+        var refused = (await Program.Send("POST", "commands/start")).Body;
+        Program.Check("The bot doesn't start without an area", !(bool)refused["ok"] && !Kernel.Bot.Running, $"{refused["message"]}");
 
         // Region 168 × 98 starts at (168 - 135) * 192 and (98 - 92) * 192, and offsets count tenths.
         const double x = 33 * 192 + 96;

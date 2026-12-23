@@ -407,9 +407,21 @@ internal sealed class BotSettings
             nameof(SkillConfig.ImbueSkillId),
             nameof(SkillConfig.DoNotAttack),
             nameof(SkillConfig.UseSkillsInOrder),
-            nameof(SkillConfig.ResurrectionSkillId),
             nameof(SkillConfig.AcceptResurrection),
             nameof(SkillConfig.ResurrectPartyMembers)
+        );
+        Add(
+            "skills",
+            "resurrectionSkillId",
+            () => Owner().ResurrectionSkillId,
+            value =>
+            {
+                var id = Json.Id(value);
+                // The bot leaves these out of its own list and would clear the setting again.
+                if (id != Owner().ResurrectionSkillId && Game.Player.Skills.GetSkillInfoById(id)?.IsLowLevel() == true)
+                    throw new BridgeException("The bot doesn't resurrect with a skill that is this far below its mastery.");
+                Owner().ResurrectionSkillId = id;
+            }
         );
         Add(
             "skills",

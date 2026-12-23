@@ -32,6 +32,9 @@ internal static class TrainingAreas
 
     public static TrainingAreaConfig Active => All.Find(area => area.IsActive);
 
+    /// <summary>The bot starts a new character with an empty area that isn't anywhere yet.</summary>
+    public static TrainingAreaConfig Placed => Active is { Region: not 0 } area ? area : null;
+
     public static string ActiveId => Active == null ? null : IdOf(Active);
 
     private static string IdOf(TrainingAreaConfig area) => Ids.GetValue(area, _ => $"area-{++_lastId}");

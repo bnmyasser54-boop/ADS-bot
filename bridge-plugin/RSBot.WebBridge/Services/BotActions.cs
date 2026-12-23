@@ -138,7 +138,7 @@ internal sealed class BotActions
             return Reply.Done("The bot is already running");
         if (Kernel.Bot.Botbase == null)
             return Reply.Failed("OasisBot is still loading.");
-        if (BotStatus.BotBase == "Training" && TrainingAreas.Active == null)
+        if (BotStatus.BotBase == "Training" && TrainingAreas.Placed == null)
             return Reply.Failed("Set a training area first.");
         Kernel.Bot.Start();
         return Kernel.Bot.Running
