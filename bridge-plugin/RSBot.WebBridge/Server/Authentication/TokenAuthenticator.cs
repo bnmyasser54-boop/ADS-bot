@@ -10,7 +10,7 @@ namespace RSBot.WebBridge.Server.Authentication;
 ///     The token is compared in constant time; the instance id is compared
 ///     against ours exactly — the dashboard keys every request to the right bridge.
 /// </summary>
-public static class TokenAuthenticator
+internal static class TokenAuthenticator
 {
     public static bool IsAuthorized(
         string authorizationHeader,

@@ -13,7 +13,7 @@ namespace RSBot.WebBridge.Configuration;
 ///     A generated token is never logged, never returned by the API, and never
 ///     passed past the bind layer.
 /// </summary>
-public static class WebBridgeConfigStore
+internal static class WebBridgeConfigStore
 {
     // Env overrides keep provisioning out of the plugin's settings UI and out of the file.
     public const string EnvInstanceId = "OASIS_BRIDGE_INSTANCE_ID";
@@ -21,7 +21,6 @@ public static class WebBridgeConfigStore
     public const string EnvPort = "OASIS_BRIDGE_PORT";
     public const string EnvBind = "OASIS_BRIDGE_BIND";
     public const string EnvOrigins = "OASIS_BRIDGE_ORIGINS";
-    public const string EnvTelemetry = "OASIS_BRIDGE_TELEMETRY_MS";
     public const string EnvCommands = "OASIS_BRIDGE_ENABLED_COMMANDS";
 
     public static string ConfigDirectory(string kernelBasePath) =>
@@ -108,9 +107,6 @@ public static class WebBridgeConfigStore
         if (!string.IsNullOrWhiteSpace(origins))
             config.AllowedOrigins = Split(origins);
 
-        var telemetry = Environment.GetEnvironmentVariable(EnvTelemetry);
-        if (int.TryParse(telemetry, out var t) && t >= 200) config.TelemetryIntervalMs = t;
-
         var commands = Environment.GetEnvironmentVariable(EnvCommands);
         if (!string.IsNullOrWhiteSpace(commands)) config.EnabledCommands = Split(commands);
     }
@@ -145,8 +141,6 @@ public static class WebBridgeConfigStore
             Port = stored.Port > 0 ? stored.Port : baseConfig.Port,
             // Token must come from the environment or from a persisted file.
             Token = stored.Token ?? baseConfig.Token,
-            TelemetryIntervalMs = stored.TelemetryIntervalMs > 0 ? stored.TelemetryIntervalMs : baseConfig.TelemetryIntervalMs,
-            LogLevel = stored.LogLevel,
             AutoStart = stored.AutoStart,
             EnabledCommands = stored.EnabledCommands?.Length > 0 ? stored.EnabledCommands : baseConfig.EnabledCommands,
             AllowedOrigins = stored.AllowedOrigins ?? baseConfig.AllowedOrigins,

@@ -6,7 +6,7 @@ namespace RSBot.WebBridge.Configuration;
 ///     Configuration for one bridge instance. One OasisBot process owns one
 ///     instance, one profile, one profile's settings, and this file.
 /// </summary>
-public class WebBridgeConfig
+internal sealed class WebBridgeConfig
 {
     /// <summary>
     ///     Address to bind to. Never 0.0.0.0 — the bridge is meant to be reached
@@ -31,16 +31,6 @@ public class WebBridgeConfig
     public string Token { get; set; } = string.Empty;
 
     /// <summary>
-    ///     How often a status frame is pushed to connected clients.
-    /// </summary>
-    public int TelemetryIntervalMs { get; set; } = 1000;
-
-    /// <summary>
-    ///     Minimum log level to keep in the in-memory buffer and push to clients.
-    /// </summary>
-    public WebBridgeLogLevel LogLevel { get; set; } = WebBridgeLogLevel.Notify;
-
-    /// <summary>
     ///     Whether the server starts automatically on plugin initialization.
     /// </summary>
     public bool AutoStart { get; set; } = true;
@@ -53,20 +43,7 @@ public class WebBridgeConfig
 
     /// <summary>
     ///     Origins allowed for browser cross-origin access. Empty means none.
-    ///     "http://localhost" and "http://127.0.0.1" (any port) are added in code,
-    ///     because the dashboard is same-machine.
+    ///     Pages on this computer, on any port, are always allowed.
     /// </summary>
     public string[] AllowedOrigins { get; set; } = [];
-}
-
-/// <summary>
-///     Reuses 0-4 from RSBot's own LogLevel so the dashboard can compare directly.
-/// </summary>
-public enum WebBridgeLogLevel
-{
-    Notify = 0,
-    Debug = 1,
-    Warning = 2,
-    Error = 3,
-    Fatal = 4,
 }

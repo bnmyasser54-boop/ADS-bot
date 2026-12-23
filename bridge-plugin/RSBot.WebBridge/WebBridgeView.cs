@@ -1,16 +1,14 @@
+using System.Drawing;
 using System.Windows.Forms;
 using RSBot.Core.Plugins;
-using RSBot.Core;
 
 namespace RSBot.WebBridge;
 
-/// <summary>
-///     Minimal settings view so the plugin is visible as a tab in the bot's UI.
-///     The actual configuration is provisioned by the dashboard/Tauri orchestrator,
-///     not by this tab.
-/// </summary>
+/// <summary>A tab in the bot, so it's easy to see that the plugin loaded and where it listens.</summary>
 public class WebBridgeView : IPluginView
 {
+    private Control _view;
+
     public string InternalName => "RSBot.WebBridge";
     public string DisplayName => "Web Bridge";
     public bool DisplayAsTab => true;
@@ -19,45 +17,19 @@ public class WebBridgeView : IPluginView
 
     public Control View => _view ??= Build();
 
-    private Control _view;
+    public void Translate() { }
 
-    private Control Build()
+    private static Control Build()
     {
-        var panel = new Panel
-        {
-            Dock = DockStyle.Fill,
-            Padding = new System.Windows.Forms.Padding(24),
-        };
-        var title = new Label
-        {
-            Text = "Web Bridge",
-            Dock = DockStyle.Top,
-            AutoSize = false,
-            Font = new System.Drawing.Font("Segoe UI", 14f, System.Drawing.FontStyle.Bold),
-            Padding = new System.Windows.Forms.Padding(0, 0, 0, 8),
-        };
-        var body = new Label
-        {
-            Text = "The local bridge for the OasisBot Hub dashboard.\r\n\r\n"
-                 + "Configure it from the dashboard's account dialog.\r\n"
-                 + "Config file: User/WebBridge/<instance id>.json\r\n\r\n"
-                 + "API: GET /status  GET /logs  GET /config  PATCH /config\r\n"
-                 + "       GET /data  GET /items  POST /commands/{command}\r\n"
-                 + "       GET /identity  POST /auth/ticket  GET /health\r\n"
-                 + "       WS /events (short-lived ticket required)",
-            Dock = DockStyle.Fill,
-            AutoSize = false,
-            ForeColor = System.Drawing.Color.LightGray,
-            Font = new System.Drawing.Font("Segoe UI", 10f),
-            TextAlign = System.Drawing.ContentAlignment.TopLeft,
-        };
-        panel.Controls.Add(body);
-        panel.Controls.Add(title);
+        var text = new Label { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 10f) };
+        var panel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24) };
+        panel.Controls.Add(text);
+        panel.VisibleChanged += (_, _) =>
+            text.Text =
+                "Connects this bot to the OasisBot Hub.\r\n\r\n"
+                + (WebBridgePlugin.Instance?.State ?? "Not started.")
+                + "\r\n\r\nThe hub gives each bot its port and token when it opens it. For a bot you opened yourself, "
+                + "they are in User\\WebBridge, in the bot's folder.";
         return panel;
-    }
-
-    public void Translate()
-    {
-        // Static strings; nothing to translate yet.
     }
 }

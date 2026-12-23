@@ -3,9 +3,8 @@
   <!--
     RSBot.WebBridge — a local bridge plugin for OasisBot (Silkroad Online).
 
-    It loads from <OasisBot>/Data/Plugins and exposes HTTP/WebSocket endpoints
-    for the OasisBot Hub dashboard. One OasisBot process per account per
-    OasisBot profile; one bridge port per process.
+    It loads from <OasisBot>/Data/Plugins and answers the OasisBot Hub over HTTP.
+    One OasisBot process per account and one bridge port per process.
 
     Build from this workspace root:
       dotnet build bridge-plugin/RSBot.WebBridge/RSBot.WebBridge.csproj \
@@ -18,7 +17,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <OutputType>Library</OutputType>
     <PlatformTarget>x86</PlatformTarget>
-    <Description>A local HTTP/WebSocket bridge that exposes OasisBot state to the Hub dashboard</Description>
+    <Description>Lets the OasisBot Hub read and control this bot</Description>
     <Copyright>Copyright © 2018-2026 RSBot Team; 2026 Silkroad Developer Community</Copyright>
     <PackageProjectUrl>https://github.com/Silkroad-Developer-Community/OasisBot</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Silkroad-Developer-Community/OasisBot</RepositoryUrl>
@@ -34,6 +33,10 @@
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="RSBot.WebBridge.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="$(OasisBotRoot)/Library/RSBot.Core/RSBot.Core.csproj" />
