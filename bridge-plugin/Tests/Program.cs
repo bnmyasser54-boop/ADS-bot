@@ -804,7 +804,6 @@ internal static class Checks
 
         File.WriteAllText(Path.Combine(output, "pictures.json"), reply.Body.ToJsonString());
         Program.SetGame("MediaPk2", files);
-        Directory.Delete(folder, true);
     }
 
     /// <summary>A picture in the game's format: Joymax' own header, then an uncompressed DDS.</summary>
