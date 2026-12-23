@@ -29,9 +29,7 @@ internal static class GameAccounts
                 Username = Upstream.AccountUsername.Get<string>(account) ?? "",
                 Server = Upstream.AccountServer.Get<string>(account) ?? "",
                 Channel = Upstream.AccountChannel.Get<byte>(account) == 2 ? Channels[1] : Channels[0],
-                Characters = (Upstream.AccountCharacters.Get<List<string>>(account) ?? [])
-                    .Where(name => !string.IsNullOrEmpty(name))
-                    .ToList(),
+                Characters = Characters(account),
             })
             .ToList();
 
@@ -50,9 +48,15 @@ internal static class GameAccounts
                 throw new BridgeException("Choose an account first.");
             return;
         }
+        // The bot's window drops a name it hasn't seen on the account.
+        if (character.Length > 0 && !Characters(account).Contains(character))
+            throw new BridgeException("The bot hasn't seen that character on this account yet.");
         Upstream.AccountCharacter.Set(account, character);
         Upstream.SaveAccounts.Call();
     }
+
+    private static List<string> Characters(object account) =>
+        (Upstream.AccountCharacters.Get<List<string>>(account) ?? []).Where(name => !string.IsNullOrEmpty(name)).ToList();
 
     public static Reply Save(JsonObject input)
     {

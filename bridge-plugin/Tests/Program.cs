@@ -505,6 +505,9 @@ internal static class Checks
         var saved = await Act("save-account", new JsonObject { ["account"] = account });
         Program.Check("An account can be saved", (bool)saved["ok"], $"{saved["message"]}");
         await Change("general", "autoLoginAccountUsername", "tester");
+        Program.Check("A character the bot hasn't seen is refused", !(bool)(await Patch("general", "autoLoginCharacter", "Tester"))["ok"]);
+        var stored = Upstream.SavedAccounts.Get<System.Collections.IList>()[0];
+        Upstream.AccountCharacters.Set(stored, new List<string> { "Tester" });
         await Change("general", "autoLoginCharacter", "Tester");
 
         var data = await Program.Get("data");
