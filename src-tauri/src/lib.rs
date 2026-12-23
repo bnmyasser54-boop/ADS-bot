@@ -129,7 +129,9 @@ fn launch_bot(
     const ELEVATION_REQUIRED: i32 = 740;
     let child = command.spawn().map_err(|error| match error.raw_os_error() {
         Some(ELEVATION_REQUIRED) => {
-            "Windows only opens this bot as administrator. Open the hub as administrator too.".to_string()
+            "Windows only opens this bot as administrator, and this hub isn't running as one. Closing the hub only \
+             hides it, so quit it from its icon next to the clock first. Then open it as administrator."
+                .to_string()
         }
         _ => format!("Couldn't open the bot: {error}"),
     })?;

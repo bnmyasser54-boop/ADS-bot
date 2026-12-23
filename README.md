@@ -31,8 +31,10 @@ OasisBot-Hub.exe  ──HTTP, 127.0.0.1:7710-7799──►  RSBot.WebBridge.dll 
 
 1. نزّل نسخة nightly من OasisBot بتاريخ `2026-12-22`. النسخة المستقرة `2.10.1` قديمة على البلجن.
 2. حط `RSBot.WebBridge.dll` في `Data/Plugins` جوه فولدر البوت.
-3. افتح `OasisBot-Hub.exe` كـ administrator (كليك يمين، ثم Run as administrator)، لأن OasisBot بيطلب الصلاحية دي.
+3. افتح `OasisBot-Hub.exe`. ويندوز هيسألك على صلاحية الـ administrator، وافق عليها، لأن OasisBot مش بيتفتح من غيرها.
 4. دوس Add account وحدد مكان `OasisBot.exe`، وبعدها دوس Open bot.
+
+زرار X بيخفي الـ Hub جنب الساعة ومش بيقفله. عشان تقفله خالص: كليك يمين على أيقونته هناك، ثم Quit.
 
 **افتح البوت من الـ Hub**، مش بإيدك. الـ Hub بيدي لكل بوت البورت والـ token بتوعه وهو بيفتحه. البوت اللي بتفتحه بنفسك بيشتغل على بورت `7700` بـ token تاني، والـ Hub مش هيلاقيه لوحده.
 

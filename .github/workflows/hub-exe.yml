@@ -85,6 +85,28 @@ jobs:
             echo "::notice title=$(basename "$file")::$(stat -c %s "$file") bytes"
           done
 
+      # Without that, the hub can't open the bot.
+      - name: Check that the program asks for administrator and opens its window
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path release/OasisBot-Hub.exe
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
+          if (-not $text.Contains('level="requireAdministrator"')) {
+            Write-Output "::error::OasisBot-Hub.exe doesn't ask for administrator."
+            exit 1
+          }
+          $hub = Start-Process $exe -PassThru
+          for ($i = 0; $i -lt 60 -and -not $hub.HasExited -and -not $hub.MainWindowTitle; $i++) {
+            Start-Sleep 1
+            $hub.Refresh()
+          }
+          if ($hub.HasExited -or $hub.MainWindowTitle -ne "OasisBot Hub") {
+            Write-Output "::error::OasisBot-Hub.exe didn't open its window (closed: $($hub.HasExited), title: '$($hub.MainWindowTitle)')."
+            exit 1
+          }
+          Write-Output "::notice title=OasisBot-Hub.exe::Asks for administrator, and its window opened after $i s."
+          Stop-Process $hub
+
       - uses: actions/upload-artifact@v7
         with:
           name: OasisBot-Hub-windows
