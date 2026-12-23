@@ -1,8 +1,10 @@
 # Builds the bot plugin (RSBot.WebBridge.dll) against OasisBot's own source.
 #
 # Every push that touches the plugin leaves the DLL under the run's "Artifacts",
-# then runs it inside OasisBot's own plugins and windows with a made up character
-# and checks what it answers (bridge-plugin/Tests).
+# then runs that same DLL inside OasisBot's own plugins and windows with a made up
+# character and checks what it answers (bridge-plugin/Tests). It does so in the
+# newest and in the oldest OasisBot the plugin supports, because a setting that
+# changed its type in between only fails once the plugin runs in the other one.
 # Pushing a tag such as plugin-v0.1.0 also publishes it as a GitHub release.
 name: WebBridge plugin
 
@@ -63,14 +65,12 @@ jobs:
         run: |
           # One message with every error, instead of the first ten.
           echo "::remove-matcher owner=csc::"
-          build() {
-            dotnet build "$1" -c Release -nologo > build.log && { tail -n 5 build.log; return; }
-            cat build.log
-            errors=$(grep -oE '[A-Za-z.]+\([0-9,]+\): error .*' build.log | sed 's/ \[.*//' | sort -u | head -n 50)
-            echo "::error title=$1 doesn't compile::${errors//$'\n'/%0A}"
-            exit 1
-          }
-          build bridge-plugin/RSBot.WebBridge/RSBot.WebBridge.csproj
+          project=bridge-plugin/RSBot.WebBridge/RSBot.WebBridge.csproj
+          dotnet build $project -c Release -nologo > build.log && { tail -n 5 build.log; exit; }
+          cat build.log
+          errors=$(grep -oE '[A-Za-z.]+\([0-9,]+\): error .*' build.log | sed 's/ \[.*//' | sort -u | head -n 50)
+          echo "::error title=$project doesn't compile::${errors//$'\n'/%0A}"
+          exit 1
 
       # A project that lost its sources still builds, into an empty DLL that the
       # bot then ignores without an error.
@@ -87,17 +87,58 @@ jobs:
           path: OasisBot/Build/Data/Plugins/RSBot.WebBridge.dll
           if-no-files-found: error
 
+  check:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - bot: newest
+            ref: ""
+          # Nightly 2026-11-16, the first one with the config classes the plugin needs.
+          - bot: oldest
+            ref: 5359331f0bd8ccb8866d558831f1820fb7b2ba57
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Get the OasisBot source
+        uses: actions/checkout@v7
+        with:
+          repository: Silkroad-Developer-Community/OasisBot
+          ref: ${{ matrix.ref || env.OASISBOT_REF }}
+          path: OasisBot
+          submodules: true
+          persist-credentials: false
+
+      - name: Set up .NET with the NuGet cache
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+          cache: true
+          cache-dependency-path: |
+            bridge-plugin/**/*.csproj
+            OasisBot/**/*.csproj
+
+      # The very file that people download, not one built for this OasisBot.
+      - name: Put in the plugin
+        uses: actions/download-artifact@v8
+        with:
+          name: RSBot.WebBridge
+          path: OasisBot/Build/Data/Plugins
+
       - name: Build OasisBot and the checks
         shell: bash
         run: |
-          build() {
-            dotnet build "$1" -c Release -nologo > build.log && { tail -n 5 build.log; return; }
-            cat build.log
-            errors=$(grep -oE '[A-Za-z.]+\([0-9,]+\): error .*' build.log | sed 's/ \[.*//' | sort -u | head -n 50)
-            echo "::error title=$1 doesn't compile::${errors//$'\n'/%0A}"
-            exit 1
-          }
-          build bridge-plugin/Tests/RSBot.WebBridge.Tests.csproj
+          # One message with every error, instead of the first ten.
+          echo "::remove-matcher owner=csc::"
+          project=bridge-plugin/Tests/RSBot.WebBridge.Tests.csproj
+          dotnet build $project -c Release -nologo -p:UseBuiltPlugin=true > build.log && { tail -n 5 build.log; exit; }
+          cat build.log
+          errors=$(grep -oE '[A-Za-z.]+\([0-9,]+\): error .*' build.log | sed 's/ \[.*//' | sort -u | head -n 50)
+          echo "::error title=$project doesn't compile::${errors//$'\n'/%0A}"
+          exit 1
 
       # OasisBot is a 32-bit program, and the runner only comes with 64-bit .NET.
       - name: Cache the 32-bit .NET runtime
@@ -124,10 +165,10 @@ jobs:
         run: |
           OasisBot/Build/RSBot.WebBridge.Tests.exe bridge-replies > checks.log 2>&1 || failed=1
           cat checks.log
-          echo "::notice title=Plugin checks::$(tail -n 1 checks.log)"
+          echo "::notice title=Plugin checks in the ${{ matrix.bot }} bot::$(tail -n 1 checks.log)"
           if [ -n "$failed" ]; then
             notes=$(grep -v '^::' checks.log | tail -n 60 | cut -c1-400)
-            echo "::warning title=What the bot said::${notes//$'\n'/%0A}"
+            echo "::warning title=What the ${{ matrix.bot }} bot said::${notes//$'\n'/%0A}"
             exit 1
           fi
 
@@ -145,7 +186,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, check]
     runs-on: ubuntu-latest
     permissions:
       contents: write

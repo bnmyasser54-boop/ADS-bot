@@ -21,7 +21,12 @@
   <ItemGroup>
     <!-- Brings the libraries that the bot's plugins expect from the program. -->
     <ProjectReference Include="$(OasisBotRoot)/Application/OasisBot/OasisBot.csproj" />
-    <ProjectReference Include="../RSBot.WebBridge/RSBot.WebBridge.csproj" Private="false" />
+    <!-- UseBuiltPlugin takes the DLL that already is in the bot's Data folder, to try it in another OasisBot. -->
+    <ProjectReference Include="../RSBot.WebBridge/RSBot.WebBridge.csproj" Private="false" Condition="'$(UseBuiltPlugin)'!='true'" />
+    <Reference Include="RSBot.WebBridge" Condition="'$(UseBuiltPlugin)'=='true'">
+      <HintPath>$(OutputPath)/Data/Plugins/RSBot.WebBridge.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <!-- Only built. They end up in the bot's Data folder, where it loads them from. -->
     <ProjectReference Include="$(OasisBotRoot)/Plugins/*/*.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="$(OasisBotRoot)/Botbases/*/*.csproj" ReferenceOutputAssembly="false" Private="false" />
