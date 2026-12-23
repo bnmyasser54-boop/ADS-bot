@@ -3,7 +3,7 @@
   <!--
     Loads the plugin the way OasisBot does, next to the bot's own plugins and
     windows, and talks to it over HTTP. Needs a full OasisBot checkout with its
-    submodules, built first. See .github/workflows/webbridge-plugin.yml.
+    submodules. See .github/workflows/webbridge-plugin.yml.
   -->
   <PropertyGroup>
     <TargetFramework>net8.0-windows</TargetFramework>
@@ -22,6 +22,9 @@
     <!-- Brings the libraries that the bot's plugins expect from the program. -->
     <ProjectReference Include="$(OasisBotRoot)/Application/OasisBot/OasisBot.csproj" />
     <ProjectReference Include="../RSBot.WebBridge/RSBot.WebBridge.csproj" Private="false" />
+    <!-- Only built. They end up in the bot's Data folder, where it loads them from. -->
+    <ProjectReference Include="$(OasisBotRoot)/Plugins/*/*.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="$(OasisBotRoot)/Botbases/*/*.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
 </Project>
