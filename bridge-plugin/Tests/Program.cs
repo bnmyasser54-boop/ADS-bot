@@ -17,6 +17,7 @@ using RSBot.Core.Event;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Skill;
 using RSBot.WebBridge.Interop;
+using Action = System.Action;
 
 namespace RSBot.WebBridge.Tests;
 
