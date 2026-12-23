@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Loads the plugin the way OasisBot does, next to the bot's own plugins and
+    windows, and talks to it over HTTP. Needs a full OasisBot checkout with its
+    submodules, built first. See .github/workflows/webbridge-plugin.yml.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <PlatformTarget>x86</PlatformTarget>
+    <OasisBotRoot Condition="'$(OasisBotRoot)'==''">$(MSBuildThisFileDirectory)../../OasisBot</OasisBotRoot>
+    <!-- The bot looks for its Data and User folders next to the program. -->
+    <OutputPath>$(OasisBotRoot)/Build</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Brings the libraries that the bot's plugins expect from the program. -->
+    <ProjectReference Include="$(OasisBotRoot)/Application/OasisBot/OasisBot.csproj" />
+    <ProjectReference Include="../RSBot.WebBridge/RSBot.WebBridge.csproj" Private="false" />
+  </ItemGroup>
+
+</Project>

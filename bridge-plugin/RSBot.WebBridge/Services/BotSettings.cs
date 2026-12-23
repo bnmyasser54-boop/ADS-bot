@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 using RSBot.Core;
+using RSBot.Core.Config.PlayerConfigProfile;
 using RSBot.Core.GlobalConfigProfile;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Party;

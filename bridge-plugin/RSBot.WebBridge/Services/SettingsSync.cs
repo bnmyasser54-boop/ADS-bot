@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
 using RSBot.Core;
+using RSBot.Core.Config.PlayerConfigProfile;
 using RSBot.Core.PlayerConfigProfile;
 using RSBot.WebBridge.Interop;
 
