@@ -6,6 +6,7 @@ using RSBot.Core.Event;
 using RSBot.Core.Network;
 using RSBot.Core.Objects;
 using RSBot.WebBridge.Interop;
+using Action = System.Action;
 
 namespace RSBot.WebBridge.Services;
 

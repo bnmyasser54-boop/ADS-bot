@@ -61,6 +61,8 @@ jobs:
       - name: Build the plugin
         shell: bash
         run: |
+          # One message with every error, instead of the first ten.
+          echo "::remove-matcher owner=csc::"
           build() {
             dotnet build "$1" -c Release -nologo > build.log && { tail -n 5 build.log; return; }
             cat build.log
