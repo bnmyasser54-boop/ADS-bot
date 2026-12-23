@@ -57,6 +57,15 @@ jobs:
       - name: Build the plugin
         run: dotnet build bridge-plugin/RSBot.WebBridge/RSBot.WebBridge.csproj -c Release
 
+      # A project that lost its sources still builds, into an empty DLL that the
+      # bot then ignores without an error.
+      - name: Check that the DLL holds the plugin
+        shell: bash
+        run: |
+          dll=OasisBot/Build/Data/Plugins/RSBot.WebBridge.dll
+          grep -qa WebBridgePlugin "$dll" || { echo "::error::$dll has no WebBridgePlugin class."; exit 1; }
+          echo "::notice title=RSBot.WebBridge.dll::$(stat -c %s "$dll") bytes, built against OasisBot $OASISBOT_REF"
+
       - uses: actions/upload-artifact@v7
         with:
           name: RSBot.WebBridge

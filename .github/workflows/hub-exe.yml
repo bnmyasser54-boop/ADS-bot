@@ -76,7 +76,9 @@ jobs:
           mkdir -p release
           cp src-tauri/target/release/OasisBot-Hub.exe release/
           cp src-tauri/target/release/bundle/nsis/*-setup.exe release/OasisBot-Hub-Setup.exe
-          ls -l release
+          for file in release/*.exe; do
+            echo "::notice title=$(basename "$file")::$(stat -c %s "$file") bytes"
+          done
 
       - uses: actions/upload-artifact@v7
         with:
