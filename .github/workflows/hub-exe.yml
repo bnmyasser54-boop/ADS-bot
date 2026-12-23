@@ -70,6 +70,11 @@ jobs:
       - name: Build the program and the installer
         run: npm run tauri -- build --bundles nsis
 
+      # After the build, because the tests need the pages it made.
+      - name: Test the connection to the bridge
+        working-directory: src-tauri
+        run: cargo test --release --lib
+
       - name: Collect the files
         shell: bash
         run: |

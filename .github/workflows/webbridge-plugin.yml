@@ -99,9 +99,28 @@ jobs:
           }
           build bridge-plugin/Tests/RSBot.WebBridge.Tests.csproj
 
+      # OasisBot is a 32-bit program, and the runner only comes with 64-bit .NET.
+      - name: Cache the 32-bit .NET runtime
+        id: dotnet-x86
+        uses: actions/cache@v6
+        with:
+          path: dotnet-x86
+          key: dotnet-x86-8.0-1
+
+      - name: Get the 32-bit .NET runtime
+        if: steps.dotnet-x86.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile dotnet-install.ps1
+          foreach ($runtime in "dotnet", "windowsdesktop") {
+            ./dotnet-install.ps1 -Architecture x86 -Runtime $runtime -Channel 8.0 -InstallDir dotnet-x86 -NoPath
+          }
+
       - name: Check the plugin inside OasisBot
         shell: bash
         timeout-minutes: 5
+        env:
+          DOTNET_ROOT_X86: ${{ github.workspace }}\dotnet-x86
         run: |
           OasisBot/Build/RSBot.WebBridge.Tests.exe bridge-replies > checks.log 2>&1 || failed=1
           cat checks.log
