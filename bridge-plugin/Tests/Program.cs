@@ -731,7 +731,7 @@ internal static class Checks
         Program.Check("The game's map is named", (string)map?["tiles"] == @"minimap\{x}x{y}.ddj", map?.ToJsonString() ?? "Not sent");
         // The way src/lib/map-tiles.ts finds the picture under a place.
         int Tile(string axis, string origin) => (int)Math.Floor((double)position![axis] / 192) + (int)map![origin];
-        Program.Check("The character stands on the picture of its sector", Tile("x", "originX") == 168 && Tile("y", "originY") == 98, $"{map?.ToJsonString()} at {position?.ToJsonString()}");
+        Program.Check("The character stands on the picture of its sector", Tile("x", "originX") == here.Region.X && Tile("y", "originY") == here.Region.Y, $"{map?.ToJsonString()} at {position?.ToJsonString()}, sector {here.Region.X}x{here.Region.Y}");
 
         // A dungeon without its files, like right after entering one.
         Game.Player.Movement.Source = new Position(new Region(0x8001), 100, 100, 0);
@@ -747,7 +747,8 @@ internal static class Checks
     {
         static JsonObject Names(params string[] names) => new() { ["names"] = new JsonArray(names.Select(name => (JsonNode)name).ToArray()) };
         const string icon = @"icon\item\test_potion.ddj";
-        const string tile = @"minimap\168x98.ddj";
+        var sector = Game.Player.Movement.Source.Region;
+        var tile = $@"minimap\{sector.X}x{sector.Y}.ddj";
 
         var data = await Program.Get("data");
         var potion = data["containers"]?["inventory"]?["items"]?[0];
@@ -773,7 +774,10 @@ internal static class Checks
         Write(@"icon\broken.ddj", [1, 2, 3]);
         Write(@"server_dep\secret.ddj", Ddj(4, 4, Color.Red));
         Write(@"icon\notes.txt", Ddj(4, 4, Color.Red));
-        Program.SetGame("MediaPk2", new LocalFileSystem(folder, true));
+        // OasisBot's own constructor for this fails.
+        var media = RuntimeHelpers.GetUninitializedObject(typeof(LocalFileSystem));
+        typeof(LocalFileSystem).GetField("<BasePath>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(media, folder);
+        Program.SetGame("MediaPk2", media);
 
         var reply = await Program.Send(
             "POST",
