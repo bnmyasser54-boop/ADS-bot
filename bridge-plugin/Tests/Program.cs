@@ -19,6 +19,7 @@ using RSBot.Core.Objects;
 using RSBot.Core.Objects.Skill;
 using RSBot.WebBridge.Interop;
 using Action = System.Action;
+using Region = RSBot.Core.Objects.Region;
 
 namespace RSBot.WebBridge.Tests;
 
