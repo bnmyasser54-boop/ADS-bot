@@ -95,13 +95,18 @@ jobs:
             Write-Output "::error::OasisBot-Hub.exe doesn't ask for administrator."
             exit 1
           }
+          # By title, because the program also has hidden windows of its own.
+          Add-Type -Namespace Hub -Name Window -MemberDefinition '
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(IntPtr type, string title);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);'
           $hub = Start-Process $exe -PassThru
-          for ($i = 0; $i -lt 60 -and -not $hub.HasExited -and -not $hub.MainWindowTitle; $i++) {
+          $open = $false
+          for ($i = 0; $i -lt 60 -and -not $hub.HasExited -and -not $open; $i++) {
             Start-Sleep 1
-            $hub.Refresh()
+            $open = [Hub.Window]::IsWindowVisible([Hub.Window]::FindWindowW([IntPtr]::Zero, "OasisBot Hub"))
           }
-          if ($hub.HasExited -or $hub.MainWindowTitle -ne "OasisBot Hub") {
-            Write-Output "::error::OasisBot-Hub.exe didn't open its window (closed: $($hub.HasExited), title: '$($hub.MainWindowTitle)')."
+          if (-not $open) {
+            Write-Output "::error::OasisBot-Hub.exe didn't open its window (closed: $($hub.HasExited))."
             exit 1
           }
           Write-Output "::notice title=OasisBot-Hub.exe::Asks for administrator, and its window opened after $i s."
