@@ -1,0 +1,274 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+/* Set on the root while SandBackdrop is behind the panes. */
+@custom-variant dunes (&:where([data-dunes] *));
+
+/*
+ * The palette starts from the OasisBot mark: desert sand (#cab38b) and palm
+ * green (#4c7f71). Sand marks places, palm marks things that are running, and
+ * brick is kept for stopping and errors. Dark is the oasis at night, light is
+ * the same place at noon.
+ */
+:root {
+  color-scheme: light;
+  --radius: 0.875rem;
+
+  --background: oklch(0.945 0.012 196);
+  --foreground: oklch(0.265 0.032 204);
+  --card: oklch(1 0 0 / 0.58);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.99 0.004 190);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.455 0.072 173);
+  --primary-foreground: oklch(0.985 0.008 170);
+  --secondary: oklch(0.32 0.03 200 / 0.055);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.32 0.03 200 / 0.05);
+  --muted-foreground: oklch(0.455 0.026 204);
+  --accent: oklch(0.32 0.03 200 / 0.085);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.54 0.172 29);
+  --destructive-text: oklch(0.5 0.172 29);
+  --warning: oklch(0.51 0.105 68);
+  --border: oklch(0.32 0.03 200 / 0.13);
+  --input: oklch(0.32 0.03 200 / 0.24);
+  --ring: oklch(0.455 0.072 173);
+  --sand: oklch(0.52 0.072 76);
+  --hp: oklch(0.58 0.165 27);
+  --mp: oklch(0.56 0.12 248);
+  --combo-from: oklch(0.79 0.07 84);
+  --combo-to: oklch(0.72 0.085 165);
+  --combo-foreground: oklch(0.25 0.035 190);
+
+  --glass-edge: oklch(1 0 0 / 0.75);
+  --glass-shadow: oklch(0.35 0.05 200 / 0.28);
+  --page: linear-gradient(180deg, oklch(0.93 0.017 214), oklch(0.955 0.012 180) 55%, oklch(0.95 0.017 95));
+
+  --backdrop-line: oklch(0.55 0.05 90 / 0.2);
+
+  --map-ground: linear-gradient(172deg, oklch(0.925 0.028 90), oklch(0.872 0.044 82));
+  --map-line: oklch(0.62 0.065 74 / 0.5);
+  --map-shade: oklch(1 0 0 / 0.7);
+  --map-ring: oklch(0.44 0.08 173);
+  --map-water-core: oklch(0.74 0.085 188 / 0.85);
+  --map-water-edge: oklch(0.7 0.075 172 / 0.45);
+  --map-marker: oklch(0.265 0.032 204);
+  --map-marker-edge: oklch(1 0 0);
+  --map-aura: oklch(0.55 0.11 62);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --background: oklch(0.222 0.026 208);
+  --foreground: oklch(0.955 0.01 98);
+  --card: oklch(0.88 0.055 178 / 0.07);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.275 0.03 202);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.785 0.098 169);
+  --primary-foreground: oklch(0.215 0.035 188);
+  --secondary: oklch(0.96 0.02 180 / 0.065);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.96 0.02 180 / 0.05);
+  --muted-foreground: oklch(0.755 0.022 196);
+  --accent: oklch(0.96 0.02 180 / 0.1);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.585 0.168 29);
+  --destructive-text: oklch(0.765 0.125 30);
+  --warning: oklch(0.835 0.115 79);
+  --border: oklch(0.96 0.02 180 / 0.105);
+  --input: oklch(0.96 0.02 180 / 0.18);
+  --ring: oklch(0.785 0.098 169);
+  --sand: oklch(0.8 0.063 83);
+  --hp: oklch(0.65 0.155 28);
+  --mp: oklch(0.7 0.105 245);
+  --combo-from: oklch(0.815 0.066 84);
+  --combo-to: oklch(0.785 0.098 169);
+  --combo-foreground: oklch(0.215 0.035 188);
+
+  --glass-edge: oklch(0.96 0.02 180 / 0.09);
+  --glass-shadow: oklch(0.1 0.02 210 / 0.6);
+  --page: linear-gradient(180deg, oklch(0.205 0.026 224), oklch(0.235 0.028 204) 55%, oklch(0.272 0.034 184));
+
+  --backdrop-line: oklch(0.8 0.055 95 / 0.13);
+
+  --map-ground: linear-gradient(172deg, oklch(0.262 0.03 210), oklch(0.205 0.026 198));
+  --map-line: oklch(0.785 0.063 83 / 0.3);
+  --map-shade: oklch(0.11 0.02 205 / 0.55);
+  --map-ring: oklch(0.835 0.1 168);
+  --map-water-core: oklch(0.6 0.095 184 / 0.5);
+  --map-water-edge: oklch(0.52 0.08 174 / 0.16);
+  --map-marker: oklch(0.975 0.014 92);
+  --map-marker-edge: oklch(0.2 0.028 204);
+  --map-aura: oklch(0.85 0.082 84);
+}
+
+@theme inline {
+  --font-sans: "Hub Sans", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 4px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 6px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-text: var(--destructive-text);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sand: var(--sand);
+  --color-hp: var(--hp);
+  --color-mp: var(--mp);
+  --color-combo-from: var(--combo-from);
+  --color-combo-to: var(--combo-to);
+  --color-combo-foreground: var(--combo-foreground);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    scrollbar-width: thin;
+    scrollbar-color: var(--input) transparent;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-background font-sans text-sm text-foreground antialiased;
+    background-image: var(--page);
+    background-attachment: fixed;
+    word-spacing: 0.13em;
+    overflow: hidden;
+  }
+
+  /* Browsers reset this on form controls, and the UI cut sets words tight. */
+  button,
+  input {
+    word-spacing: inherit;
+  }
+}
+
+/*
+ * `glass` is a tint with a lit edge. `frosted` adds a real blur, for the few
+ * panes that float over content. Over the dunes, panes use `veiled` instead: it
+ * repaints the page's gradient under the tint, lined up with the window. That
+ * looks like frosted glass, costs nothing per frame, and unlike backdrop-filter
+ * it keeps working inside anything that is masked or fading.
+ */
+@utility glass {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  box-shadow:
+    inset 0 1px 0 0 var(--glass-edge),
+    0 18px 40px -28px var(--glass-shadow);
+
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: var(--popover);
+  }
+}
+
+@utility veiled {
+  background: linear-gradient(var(--card), var(--card)), var(--page) fixed;
+}
+
+@utility frosted {
+  backdrop-filter: blur(14px) saturate(1.25);
+
+  @media (prefers-reduced-transparency: reduce) {
+    backdrop-filter: none;
+  }
+}
+
+/*
+ * In the Tauri window the page itself is see-through and the frame paints the
+ * background, so the corners can be round. clip-path also cuts fixed children,
+ * which overflow would let through.
+ */
+[data-desktop] body {
+  background: transparent;
+}
+
+.desktop-frame {
+  background: var(--page) fixed;
+  clip-path: inset(0 round 10px);
+}
+
+.desktop-frame[data-maximized] {
+  clip-path: none;
+}
+
+/* The wide cut, for status and names. */
+@utility type-display {
+  font-stretch: 121%;
+  letter-spacing: -0.022em;
+  word-spacing: 0.12em;
+}
+
+/* New log lines open up from nothing instead of shoving the list down. */
+@utility animate-log-line {
+  animation: log-line 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes log-line {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+
+/* The new theme spreads out from the toggle. See setTheme(). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  animation: theme-reveal 560ms cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0 at var(--reveal-x, 50%) var(--reveal-y, 0));
+  }
+  to {
+    clip-path: circle(150vmax at var(--reveal-x, 50%) var(--reveal-y, 0));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

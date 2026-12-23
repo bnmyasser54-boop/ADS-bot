@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    RSBot.WebBridge — a local bridge plugin for OasisBot (Silkroad Online).
+
+    It loads from <OasisBot>/Data/Plugins and exposes HTTP/WebSocket endpoints
+    for the OasisBot Hub dashboard. One OasisBot process per account per
+    OasisBot profile; one bridge port per process.
+
+    Build from this workspace root:
+      dotnet build bridge-plugin/RSBot.WebBridge/RSBot.WebBridge.csproj \
+        -p:OasisBotRoot=<path-to-OasisBot-checkout>
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>disable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <OutputType>Library</OutputType>
+    <PlatformTarget>x86</PlatformTarget>
+    <Description>A local HTTP/WebSocket bridge that exposes OasisBot state to the Hub dashboard</Description>
+    <Copyright>Copyright © 2018-2026 RSBot Team; 2026 Silkroad Developer Community</Copyright>
+    <PackageProjectUrl>https://github.com/Silkroad-Developer-Community/OasisBot</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Silkroad-Developer-Community/OasisBot</RepositoryUrl>
+    <!--
+      Where the OasisBot checkout lives. Point this at the directory that
+      contains the OasisBot solution (it holds Library/ and Plugins/).
+      Overridable: -p:OasisBotRoot=D:\Tools\OasisBot
+    -->
+    <OasisBotRoot Condition="'$(OasisBotRoot)'==''">$(MSBuildThisFileDirectory)../../OasisBot</OasisBotRoot>
+    <OutputPath>$(OasisBotRoot)/Build/Data/Plugins</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- The bridge must never get deployed as an executable. -->
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(OasisBotRoot)/Library/RSBot.Core/RSBot.Core.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,324 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { LocateFixed, Minus, Plus } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import type { Entity, NavMesh } from "@/lib/bridge/data";
+import type { Position, TrainingArea } from "@/lib/bridge/types";
+import { cn } from "@/lib/utils";
+
+/** How much of the world is visible along the longer side, from close to far. */
+const SPANS = [70, 110, 170, 260, 380];
+/** One sector of the game world. */
+const SECTOR = 192;
+
+interface WorldMapProps {
+  player: Position;
+  playerName: string;
+  area: TrainingArea | null;
+  entities: Entity[];
+  walkScript: Position[];
+  selectedId: number | null;
+  onSelect: (id: number) => void;
+  /** Left out while the character can't be sent anywhere. */
+  onWalk?: (position: Position) => void;
+  /** Shows this instead of what's nearby, and lets you drag the view around. */
+  mesh: NavMesh | null;
+}
+
+const colorOf = ({ type, unique }: Entity) => {
+  if (unique) return "var(--warning)";
+  return {
+    monster: "var(--hp)",
+    player: "var(--mp)",
+    party: "var(--primary)",
+    npc: "var(--sand)",
+    cos: "var(--muted-foreground)",
+    portal: "var(--sand)",
+  }[type];
+};
+
+/** World units, with north up. SVG counts down the page, so Y flips everywhere. */
+export function WorldMap({
+  player,
+  playerName,
+  area,
+  entities,
+  walkScript,
+  selectedId,
+  onSelect,
+  onWalk,
+  mesh,
+}: WorldMapProps) {
+  const id = useId();
+  const svgRef = useRef<SVGSVGElement>(null);
+  const drag = useRef<Position | null>(null);
+  const [zoom, setZoom] = useState(2);
+  const [offset, setOffset] = useState<Position>({ x: 0, y: 0 });
+  const [longSide, setLongSide] = useState(700);
+
+  const span = SPANS[zoom];
+  /** One CSS pixel in world units, to keep marks the same size at every zoom. */
+  const pixel = span / longSide;
+  const center = mesh
+    ? { x: player.x + offset.x, y: player.y + offset.y }
+    : { x: player.x, y: player.y };
+  const moved = offset.x !== 0 || offset.y !== 0;
+
+  useLayoutEffect(() => {
+    const svg = svgRef.current!;
+    const observer = new ResizeObserver(() =>
+      setLongSide(Math.max(svg.clientWidth, svg.clientHeight, 1)),
+    );
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    // React's own wheel listener is passive and couldn't stop the page from scrolling.
+    const svg = svgRef.current!;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      setZoom((current) => limitZoom(current + Math.sign(event.deltaY)));
+    };
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", onWheel);
+  }, []);
+
+  function worldAt({ clientX, clientY }: { clientX: number; clientY: number }): Position {
+    const matrix = svgRef.current!.getScreenCTM()!.inverse();
+    const point = new DOMPoint(clientX, clientY).matrixTransform(matrix);
+    return { x: center.x + point.x, y: center.y - point.y };
+  }
+
+  function onPointerMove(event: PointerEvent) {
+    if (!drag.current) return;
+    const { x, y } = drag.current;
+    drag.current = { x: event.clientX, y: event.clientY };
+    setOffset({
+      x: offset.x - (event.clientX - x) * pixel,
+      y: offset.y + (event.clientY - y) * pixel,
+    });
+  }
+
+  const at = ({ x, y }: Position) => ({ transform: `translate(${x}px, ${-y}px)` });
+
+  return (
+    <div className="relative size-full overflow-hidden rounded-lg border bg-(image:--map-ground)">
+      <svg
+        ref={svgRef}
+        role="img"
+        aria-label={mesh ? `Navigation mesh of sector ${mesh.sector}` : `Map around ${playerName}`}
+        viewBox={`${-span / 2} ${-span / 2} ${span} ${span}`}
+        preserveAspectRatio="xMidYMid slice"
+        className={cn(
+          "absolute inset-0 size-full touch-none select-none",
+          mesh ? "cursor-grab active:cursor-grabbing" : onWalk && "cursor-crosshair",
+        )}
+        onClick={(event) => {
+          if (!mesh) onWalk?.(worldAt(event));
+        }}
+        onPointerDown={(event) => {
+          if (!mesh) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { x: event.clientX, y: event.clientY };
+        }}
+        onPointerMove={onPointerMove}
+        onPointerUp={() => (drag.current = null)}
+      >
+        <defs>
+          <pattern id={`${id}-fine`} width={SECTOR / 8} height={SECTOR / 8} patternUnits="userSpaceOnUse">
+            <path
+              d={`M${SECTOR / 8} 0H0V${SECTOR / 8}`}
+              fill="none"
+              stroke="var(--map-line)"
+              strokeOpacity={0.35}
+              strokeWidth={pixel}
+            />
+          </pattern>
+          <pattern id={`${id}-sector`} width={SECTOR} height={SECTOR} patternUnits="userSpaceOnUse">
+            <path
+              d={`M${SECTOR} 0H0V${SECTOR}`}
+              fill="none"
+              stroke="var(--map-line)"
+              strokeWidth={pixel * 3}
+            />
+          </pattern>
+        </defs>
+
+        <g
+          style={{
+            transform: `translate(${-center.x}px, ${center.y}px)`,
+            transition: mesh ? undefined : "transform 220ms linear",
+          }}
+        >
+          {["fine", "sector"].map((grid) => (
+            <rect
+              key={grid}
+              x={center.x - 400}
+              y={-center.y - 400}
+              width={800}
+              height={800}
+              fill={`url(#${id}-${grid})`}
+            />
+          ))}
+
+          {mesh?.cells.map(({ x, y, width, height, blocked }) => (
+            <rect
+              key={`${x},${y}`}
+              x={x}
+              y={-y - height}
+              width={width}
+              height={height}
+              fill={blocked ? "var(--hp)" : "var(--map-ring)"}
+              fillOpacity={blocked ? 0.28 : 0.07}
+              stroke="var(--map-ring)"
+              strokeOpacity={0.5}
+              strokeWidth={pixel}
+            />
+          ))}
+
+          {area && !mesh && (
+            <circle
+              cx={area.x}
+              cy={-area.y}
+              r={area.radius}
+              fill="var(--map-water-edge)"
+              stroke="var(--map-ring)"
+              strokeWidth={pixel * 1.75}
+            />
+          )}
+          {!mesh && walkScript.length > 0 && (
+            <polyline
+              points={[player, ...walkScript].map(({ x, y }) => `${x},${-y}`).join(" ")}
+              fill="none"
+              stroke="var(--map-marker)"
+              strokeOpacity={0.7}
+              strokeWidth={pixel * 1.5}
+              strokeDasharray={`${pixel * 3} ${pixel * 5}`}
+              strokeLinecap="round"
+            />
+          )}
+
+          {!mesh &&
+            entities.map((entity) => {
+              const selected = entity.id === selectedId;
+              return (
+                <g
+                  key={entity.id}
+                  style={{ ...at(entity.position), transition: "transform 1s linear" }}
+                  className="cursor-pointer"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onSelect(entity.id);
+                  }}
+                >
+                  <title>{entity.name}</title>
+                  {/* A larger invisible target than the mark itself. */}
+                  <circle r={pixel * 11} fill="transparent" />
+                  {selected && (
+                    <circle
+                      r={pixel * 10}
+                      fill="none"
+                      stroke="var(--map-marker)"
+                      strokeWidth={pixel * 1.5}
+                    />
+                  )}
+                  <Mark entity={entity} pixel={pixel} />
+                  {(selected || entity.type === "party" || entity.unique) && (
+                    <Name pixel={pixel}>{entity.name}</Name>
+                  )}
+                </g>
+              );
+            })}
+
+          <g style={{ ...at(player), transition: "transform 220ms linear" }}>
+            <circle r={pixel * 11} fill="var(--map-marker)" fillOpacity={0.18} />
+            <circle
+              r={pixel * 5.5}
+              fill="var(--map-marker)"
+              stroke="var(--map-marker-edge)"
+              strokeWidth={pixel * 2}
+            />
+            {!mesh && <Name pixel={pixel}>{playerName}</Name>}
+          </g>
+        </g>
+      </svg>
+
+      <div className="absolute right-2.5 bottom-2.5 flex gap-1.5">
+        {mesh && moved && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="frosted"
+            onClick={() => setOffset({ x: 0, y: 0 })}
+          >
+            <LocateFixed />
+            Reset to player
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon-sm"
+          aria-label="Zoom out"
+          className="frosted"
+          disabled={zoom === SPANS.length - 1}
+          onClick={() => setZoom(limitZoom(zoom + 1))}
+        >
+          <Minus />
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon-sm"
+          aria-label="Zoom in"
+          className="frosted"
+          disabled={zoom === 0}
+          onClick={() => setZoom(limitZoom(zoom - 1))}
+        >
+          <Plus />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const limitZoom = (zoom: number) => Math.min(SPANS.length - 1, Math.max(0, zoom));
+
+/** Shape as well as color, so types can be told apart without either. */
+function Mark({ entity, pixel }: { entity: Entity; pixel: number }) {
+  const look = {
+    fill: colorOf(entity),
+    stroke: "var(--map-marker-edge)",
+    strokeWidth: pixel * 1.25,
+  };
+  const size = pixel * (entity.unique ? 6 : 4.5);
+
+  if (entity.type === "npc") {
+    return <rect x={-size} y={-size} width={size * 2} height={size * 2} {...look} />;
+  }
+  if (entity.type === "portal") {
+    const reach = size * 1.4;
+    return <path d={`M0 ${-reach}L${reach} 0L0 ${reach}L${-reach} 0Z`} {...look} />;
+  }
+  return <circle r={entity.type === "cos" ? size * 0.7 : size} {...look} />;
+}
+
+function Name({ pixel, children }: { pixel: number; children: string }) {
+  return (
+    <text
+      y={pixel * -13}
+      textAnchor="middle"
+      fontSize={pixel * 12}
+      fontWeight={500}
+      fill="var(--map-marker)"
+      stroke="var(--map-marker-edge)"
+      strokeWidth={pixel * 3}
+      paintOrder="stroke"
+      className="pointer-events-none"
+    >
+      {children}
+    </text>
+  );
+}
