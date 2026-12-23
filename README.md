@@ -31,7 +31,10 @@ OasisBot-Hub.exe  ──HTTP, 127.0.0.1:7710-7799──►  RSBot.WebBridge.dll 
 
 1. نزّل نسخة nightly من OasisBot بتاريخ `2026-12-22`. النسخة المستقرة `2.10.1` قديمة على البلجن.
 2. حط `RSBot.WebBridge.dll` في `Data/Plugins` جوه فولدر البوت.
-3. افتح `OasisBot-Hub.exe`، ودوس Add account، وحدد مكان `OasisBot.exe`.
+3. افتح `OasisBot-Hub.exe` كـ administrator (كليك يمين، ثم Run as administrator)، لأن OasisBot بيطلب الصلاحية دي.
+4. دوس Add account وحدد مكان `OasisBot.exe`، وبعدها دوس Open bot.
+
+**افتح البوت من الـ Hub**، مش بإيدك. الـ Hub بيدي لكل بوت البورت والـ token بتوعه وهو بيفتحه. البوت اللي بتفتحه بنفسك بيشتغل على بورت `7700` بـ token تاني، والـ Hub مش هيلاقيه لوحده.
 
 البوت بيتجاهل أي بلجن مش متوافق **من غير رسالة خطأ**. لو البلجن اشتغل هتلاقي تاب اسمه Web Bridge جوه البوت، ومكتوب فيه البورت. لو التاب مش موجود، راجع نسخة البوت الأول.
 

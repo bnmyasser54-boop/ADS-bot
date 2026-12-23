@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -168,6 +169,7 @@ internal static class Checks
             Program.Check($"OasisBot has {member}", false);
         Program.Check("The list of OasisBot members isn't empty", Member.All.Count > 100, $"It has {Member.All.Count}");
 
+        Program.OnWindow(Tab);
         await Server();
         await WithoutCharacter();
         Login();
@@ -185,6 +187,45 @@ internal static class Checks
         Save("items.json", await Program.Get("items?name=&degreeFrom=0&degreeTo=0&rareOnly=false"));
         var actions = new Services.BotActions(new Services.Feeds(), new Services.PartyMatching(), new Services.GameClient());
         Save("actions.json", new JsonArray(actions.Names.Select(name => (JsonNode)name).ToArray()));
+    }
+
+    /// <summary>Draws the bridge's tab the way the bot shows it, and looks for text that stands out.</summary>
+    private static void Tab()
+    {
+        using var window = new Form { ShowInTaskbar = false, Width = 960, Height = 640 };
+        var tabs = new SDUI.Controls.WindowPageControl { Dock = DockStyle.Fill };
+        window.Controls.Add(tabs);
+        var tab = new WebBridgeView().View;
+        tabs.Controls.Add(new Panel());
+        tabs.Controls.Add(tab);
+        window.BackColor = Color.FromArgb(16, 16, 16);
+        window.Show();
+        tabs.SelectedIndex = 1;
+        Readable("dark");
+
+        window.BackColor = Color.White;
+        Readable("light, changed while the tab is open");
+
+        void Readable(string theme)
+        {
+            using var picture = new Bitmap(tab.Width, tab.Height);
+            tab.DrawToBitmap(picture, new Rectangle(Point.Empty, tab.Size));
+            var back = picture.GetPixel(2, 2).GetBrightness();
+            var standsOut = 0;
+            for (var y = 0; y < picture.Height; y++)
+            for (var x = 0; x < picture.Width; x++)
+                if (Math.Abs(picture.GetPixel(x, y).GetBrightness() - back) > 0.5)
+                    standsOut++;
+            Program.Check(
+                $"The bridge's tab can be read ({theme})",
+                Math.Abs(back - window.BackColor.GetBrightness()) < 0.1 && standsOut > 500,
+                $"Background {back}, {standsOut} dots of text, {tab.Width}x{tab.Height}"
+            );
+        }
+
+        var text = tab.Controls.OfType<Label>().Single().Text;
+        Program.Check("The bridge's tab shows its address", text.Contains("Listening on http://127.0.0.1:7799/"), text);
+        Program.Check("The bridge's tab says the hub opened it", text.Contains("The hub opened this bot"), text);
     }
 
     private static async Task Server()
