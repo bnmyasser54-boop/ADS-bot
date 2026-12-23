@@ -105,7 +105,7 @@ internal sealed class Feeds
             ChatType.Guild => "guild",
             ChatType.Union => "union",
             ChatType.Academy => "academy",
-            ChatType.Global => "global",
+            ChatType.Global or ChatType.Notice => "global",
             ChatType.Stall => "stall",
             _ => "all",
         };

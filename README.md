@@ -31,9 +31,11 @@ OasisBot-Hub.exe  ──HTTP, 127.0.0.1:7710-7799──►  RSBot.WebBridge.dll 
 
 1. نزّل نسخة nightly من OasisBot بتاريخ `2026-12-22`. النسخة المستقرة `2.10.1` قديمة على البلجن.
 2. حط `RSBot.WebBridge.dll` في `Data/Plugins` جوه فولدر البوت.
-3. افتح `OasisBot-Hub.exe`، ودوس Add account، واختار Bot bridge وحدد مكان `OasisBot.exe`.
+3. افتح `OasisBot-Hub.exe`، ودوس Add account، وحدد مكان `OasisBot.exe`.
 
-البوت بيتجاهل أي بلجن مش متوافق **من غير رسالة خطأ**. لو الـ Hub مش قادر يتصل، راجع نسخة البوت الأول.
+البوت بيتجاهل أي بلجن مش متوافق **من غير رسالة خطأ**. لو البلجن اشتغل هتلاقي تاب اسمه Web Bridge جوه البوت، ومكتوب فيه البورت. لو التاب مش موجود، راجع نسخة البوت الأول.
+
+لازم الـ exe والـ DLL يكونوا من نفس الإصدار. لو البلجن قديم، الـ Hub بيقفل الصفحة اللي إعداداتها ناقصة بدل ما يخمّن.
 
 ## الـ workflows
 
@@ -45,6 +47,8 @@ OasisBot-Hub.exe  ──HTTP, 127.0.0.1:7710-7799──►  RSBot.WebBridge.dll 
 
 كل workflow بيشتغل لوحده لما ملفاته تتغير، وكلهم بكاش.
 
+`webbridge-plugin.yml` كمان بيشغّل البلجن جوه نوافذ OasisBot الحقيقية بشخصية وهمية، وبيتأكد إن كل إعداد بيتحفظ صح. لو غيرت `OASISBOT_REF` وحاجة في البوت اتغير اسمها، هيقولك هي إيه.
+
 ## عايز تعدل إيه؟
 
 | التعديل | المكان |
@@ -54,8 +58,11 @@ OasisBot-Hub.exe  ──HTTP, 127.0.0.1:7710-7799──►  RSBot.WebBridge.dll 
 | الكلام مع البلجن | `src/lib/bridge/http-bridge.ts` |
 | تشغيل البوت من الـ exe | `src-tauri/src/lib.rs` |
 | اسم البرنامج والنافذة والـ installer | `src-tauri/tauri.conf.json` |
-| أوامر البوت (start, stop, area...) | `bridge-plugin/RSBot.WebBridge/Services/BotCommandService.cs` |
-| قراءة وحفظ إعدادات البوت | `bridge-plugin/RSBot.WebBridge/Services/BotConfigService.cs` |
+| أوامر البوت وكل الزراير | `bridge-plugin/RSBot.WebBridge/Services/BotActions.cs` |
+| قراءة وحفظ إعدادات البوت | `bridge-plugin/RSBot.WebBridge/Services/BotSettings.cs` |
+| البيانات اللي الصفحات بتعرضها | `bridge-plugin/RSBot.WebBridge/Services/BotData.cs` |
+| الحاجات اللي البلجن بيستخدمها من جوه البوت | `bridge-plugin/RSBot.WebBridge/Interop/Upstream.cs` |
+| اختبارات البلجن | `bridge-plugin/Tests` |
 | نسخة OasisBot اللي البلجن بيتبني عليها | `OASISBOT_REF` في `webbridge-plugin.yml` |
 
 ## التشغيل على جهازك
