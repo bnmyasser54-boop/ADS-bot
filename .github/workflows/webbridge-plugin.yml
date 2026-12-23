@@ -3,8 +3,8 @@
 # Every push that touches the plugin leaves the DLL under the run's "Artifacts",
 # then runs that same DLL inside OasisBot's own plugins and windows with a made up
 # character and checks what it answers (bridge-plugin/Tests). It does so in the
-# newest and in the oldest OasisBot the plugin supports, because a setting that
-# changed its type in between only fails once the plugin runs in the other one.
+# newest OasisBot and in an older one, because a setting that changed its type in
+# between only fails once the plugin runs in the other one.
 # Pushing a tag such as plugin-v0.1.0 also publishes it as a GitHub release.
 name: WebBridge plugin
 
@@ -97,9 +97,10 @@ jobs:
         include:
           - bot: newest
             ref: ""
-          # Nightly 2026-11-16, the first one with the config classes the plugin needs.
-          - bot: oldest
-            ref: 5359331f0bd8ccb8866d558831f1820fb7b2ba57
+          # Nightly 2026-12-09, the first one with everything the hub can do. Those
+          # since 2026-11-16 work too, but without PyPlugins and party matching.
+          - bot: older
+            ref: fe1e8a6514b8e1c0af682d4587774e5fcd0d84c5
     steps:
       - uses: actions/checkout@v7
 
@@ -167,7 +168,8 @@ jobs:
           cat checks.log
           echo "::notice title=Plugin checks in the ${{ matrix.bot }} bot::$(tail -n 1 checks.log)"
           if [ -n "$failed" ]; then
-            notes=$(grep -v '^::' checks.log | tail -n 60 | cut -c1-400)
+            # GitHub only keeps the first ten errors of a step, so all of them are in here too.
+            notes=$(sed 's/^::error title=Plugin check::/FAILED /' checks.log | tail -n 60 | cut -c1-400)
             echo "::warning title=What the ${{ matrix.bot }} bot said::${notes//$'\n'/%0A}"
             exit 1
           fi
