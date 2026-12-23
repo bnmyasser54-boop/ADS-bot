@@ -178,6 +178,7 @@ internal static class GameItems
                 {
                     Code = item.CodeName,
                     Name = item.GetRealName(true),
+                    Icon = Pictures.Icon(item.AssocFileIcon),
                     Level = item.ReqLevel1,
                     Gender = item.IsEquip && item.ReqGender < 2 ? ((ObjectGender)item.ReqGender).ToString() : null,
                 }),

@@ -1,5 +1,6 @@
 import type { BotConfig, ConfigChange } from "./config";
-import type { BotAction, BotData, ItemFilter, ItemPage } from "./data";
+import type { BotAction, BotData, Entity, ItemFilter, ItemPage } from "./data";
+import type { Pictures } from "./pictures";
 
 /**
  * The contract between the hub and the OasisBot bridge plugin.
@@ -30,11 +31,22 @@ export interface TrainingArea extends Position {
   radius: number;
 }
 
+/** How the pictures of the game's own map are called. See map-tiles.ts. */
+export interface GameMap {
+  /** With {x} and {y} where the numbers of the tile go. */
+  tiles: string;
+  /** The numbers of the tile whose south-west corner is 0, 0. */
+  originX: number;
+  originY: number;
+}
+
 export interface Character {
   name: string;
   level: number;
   region: string;
   position: Position;
+  /** Null while the bot doesn't know which map this is. */
+  map: GameMap | null;
 }
 
 export interface ServerInfo {
@@ -55,6 +67,8 @@ export interface HubStatus {
   character: Character | null;
   /** Null until a training area has been saved. */
   trainingArea: TrainingArea | null;
+  /** Everyone and everything the game shows around the character. */
+  entities: Entity[];
 }
 
 export interface LogEntry {
@@ -91,6 +105,7 @@ export interface BridgeClient {
   updateConfig(change: ConfigChange): Promise<CommandResult>;
   act(action: BotAction): Promise<CommandResult>;
   searchItems(filter: ItemFilter): Promise<ItemPage>;
+  pictures: Pictures;
   /** Returns an unsubscribe function. */
   subscribe(listener: BridgeListener): () => void;
 }

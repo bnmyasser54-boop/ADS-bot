@@ -60,6 +60,7 @@ export function formatStatus(raw: unknown): HubStatus {
   const server = isRecord(source.server) ? source.server : {};
   const character = isRecord(source.character) ? source.character : null;
   const position = character && isRecord(character.position) ? character.position : {};
+  const map = character && isRecord(character.map) ? character.map : null;
   const area = isRecord(source.trainingArea) ? source.trainingArea : null;
   const startedAt = num(source.startedAt, NaN);
 
@@ -78,9 +79,14 @@ export function formatStatus(raw: unknown): HubStatus {
           level: num(character.level),
           region: text(character.region),
           position: { x: num(position.x), y: num(position.y) },
+          map:
+            map && text(map.tiles)
+              ? { tiles: text(map.tiles), originX: num(map.originX), originY: num(map.originY) }
+              : null,
         }
       : null,
     trainingArea: area ? { x: num(area.x), y: num(area.y), radius: num(area.radius) } : null,
+    entities: list(source.entities),
   };
 }
 
@@ -174,7 +180,6 @@ export function formatData(raw: unknown): BotData | null {
     containers,
     reversePlaces: list(live.reversePlaces),
     shops,
-    entities: list(live.entities),
     walkScript: list(live.walkScript),
     navMesh: isRecord(live.navMesh) ? (live.navMesh as BotData["navMesh"]) : null,
     statistics: merge(empty.statistics, live.statistics),

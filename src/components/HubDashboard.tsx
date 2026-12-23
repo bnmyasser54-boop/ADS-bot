@@ -7,6 +7,8 @@ import { RecentActivity } from "@/components/RecentActivity";
 import { StatusCards } from "@/components/StatusCards";
 import { TrainingMap } from "@/components/TrainingMap";
 import { Card } from "@/components/ui/card";
+import type { Entity } from "@/lib/bridge/data";
+import type { Pictures } from "@/lib/bridge/pictures";
 import type { BotCommand, ConnectionState, HubStatus, LogEntry } from "@/lib/bridge/types";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +19,7 @@ interface HubDashboardProps {
   status: HubStatus | null;
   logs: LogEntry[];
   pending: BotCommand[];
+  pictures: Pictures;
   animateMap: boolean;
   onRun: (command: BotCommand) => void;
   onConnect: () => void;
@@ -24,12 +27,15 @@ interface HubDashboardProps {
   onOpenLogs: () => void;
 }
 
+const NOBODY: Entity[] = [];
+
 export function HubDashboard({
   connection,
   error,
   status,
   logs,
   pending,
+  pictures,
   animateMap,
   onRun,
   onConnect,
@@ -51,6 +57,8 @@ export function HubDashboard({
               online={live !== null}
               character={live?.character ?? null}
               trainingArea={live?.trainingArea ?? null}
+              entities={live?.entities ?? NOBODY}
+              pictures={pictures}
               running={live?.running ?? false}
               buffing={live?.activity === "Buffing"}
               animate={animateMap}

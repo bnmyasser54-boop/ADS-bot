@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from "react";
-import { Check, Plus, Search, X } from "lucide-react";
+import { Check, Package, Plus, Search, X } from "lucide-react";
 
 import {
   Chip,
@@ -11,6 +11,7 @@ import {
   Stack,
   ToggleRow,
 } from "@/components/fields";
+import { GameIcon } from "@/components/GameIcon";
 import { ItemFilterTab } from "@/components/menus/ItemFilterTab";
 import { Segmented } from "@/components/Segmented";
 import { Input } from "@/components/ui/input";
@@ -121,8 +122,9 @@ function Shopping() {
                 return (
                   <li
                     key={product.code}
-                    className="flex h-9 items-center gap-2 rounded-md pr-1 pl-2 transition-colors hover:bg-muted"
+                    className="flex h-10 items-center gap-3 rounded-md pr-1 pl-2 transition-colors hover:bg-muted"
                   >
+                    <GameIcon icon={product.icon} fallback={Package} />
                     <span className="min-w-0 flex-1 truncate">{product.name}</span>
                     {listed ? (
                       <span className="grid size-7 place-items-center text-primary">
@@ -155,10 +157,11 @@ function Shopping() {
             {list.length ? (
               <ul className="grid gap-0.5">
                 {list.map((entry) => {
-                  const name =
-                    shops[store].find(({ code }) => code === entry.code)?.name ?? entry.code;
+                  const product = shops[store].find(({ code }) => code === entry.code);
+                  const name = product?.name ?? entry.code;
                   return (
                     <li key={entry.code} className="flex min-h-10 items-center gap-2">
+                      <GameIcon icon={product?.icon} fallback={Package} className="mr-1" />
                       <span className="min-w-0 flex-1 truncate">{name}</span>
                       <NumberField
                         label={`How many ${name}`}

@@ -46,8 +46,8 @@ export const MapMenu = memo(function MapMenu() {
   const [filter, setFilter] = useState<EntityType | "all">("all");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const { running, act } = useBot();
-  const { entities, walkScript, navMesh } = useBotData();
-  const { character, trainingArea } = useBotStatus();
+  const { walkScript, navMesh } = useBotData();
+  const { character, trainingArea, entities } = useBotStatus();
 
   const shown = useMemo(
     () => entities.filter(({ type }) => filter === "all" || type === filter),
@@ -82,6 +82,7 @@ export const MapMenu = memo(function MapMenu() {
             <WorldMap
               player={character.position}
               playerName={character.name}
+              map={character.map}
               area={trainingArea}
               entities={shown}
               walkScript={walkScript}

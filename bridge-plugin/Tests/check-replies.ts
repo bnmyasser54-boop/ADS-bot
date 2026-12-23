@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { emptyData } from "../../src/lib/bridge/empty";
+import { tilesWithin } from "../../src/lib/map-tiles";
 import { formatConfig, formatData, formatItems, formatLogs, formatStatus, missingSections } from "../../src/lib/bridge/live-format";
 
 const folder = process.argv[2] ?? "bridge-replies";
@@ -39,21 +40,36 @@ if (!formatted?.vitals) problems.push("data.vitals is incomplete");
 compare("data.containers.inventory", { capacity: 0, items: [] }, data.containers?.inventory);
 compare(
   "an inventory item",
-  { slot: 0, code: "", name: "", amount: 0, rarity: "", kind: "", usable: true, droppable: true, reverse: false },
+  { slot: 0, code: "", name: "", amount: 0, rarity: "", kind: "", icon: "", usable: true, droppable: true, reverse: false },
   data.containers?.inventory?.items?.[0],
 );
 compare(
   "a skill",
-  { id: 0, name: "", level: 0, mastery: "", kind: "", self: true, outdated: false },
+  { id: 0, name: "", icon: "", level: 0, mastery: "", kind: "", self: true, outdated: false },
   data.skills?.[0],
 );
 compare("a mastery", { code: "", name: "", level: 0 }, data.masteries?.[0]);
 
 const status = formatStatus(read("status"));
 if (status.character?.name !== "Tester" || !status.trainingArea) problems.push("status has no character or area");
+compare(
+  "something nearby",
+  { id: 0, type: "", name: "", level: 0, position: { x: 0, y: 0 }, unique: true, selected: true, health: null },
+  status.entities[0],
+);
+
+// The hub works out by itself which pictures it needs, so the names have to be the plugin's too.
+const pictures = read("pictures") as Record<string, string | null>;
+if (!status.character?.map) problems.push("status has no map");
+else {
+  const { map, position } = status.character;
+  for (const { name } of tilesWithin(map, position, { x: position.x + 1, y: position.y + 1 })) {
+    if (!pictures[name]) problems.push(`the hub asks for ${name}, which isn't a picture the plugin sent`);
+  }
+}
 if (!formatLogs(read("logs")).length) problems.push("logs are empty");
 const items = formatItems(read("items"));
-compare("an item", { code: "", name: "", level: 0, gender: null }, items.items[0]);
+compare("an item", { code: "", name: "", icon: null, level: 0, gender: null }, items.items[0]);
 
 const known = new Set<string>(read("actions"));
 const source = readFileSync("src/lib/bridge/data.ts", "utf8");

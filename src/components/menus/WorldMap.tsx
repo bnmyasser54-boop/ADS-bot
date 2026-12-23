@@ -2,18 +2,21 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent 
 import { LocateFixed, Minus, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { useBot } from "@/hooks/use-bot";
+import { useTiles } from "@/hooks/use-pictures";
 import type { Entity, NavMesh } from "@/lib/bridge/data";
-import type { Position, TrainingArea } from "@/lib/bridge/types";
+import type { GameMap, Position, TrainingArea } from "@/lib/bridge/types";
+import { SECTOR } from "@/lib/map-tiles";
 import { cn } from "@/lib/utils";
 
 /** How much of the world is visible along the longer side, from close to far. */
 const SPANS = [70, 110, 170, 260, 380];
-/** One sector of the game world. */
-const SECTOR = 192;
 
 interface WorldMapProps {
   player: Position;
   playerName: string;
+  /** The game's own map of this place, under everything else. */
+  map: GameMap | null;
   area: TrainingArea | null;
   entities: Entity[];
   walkScript: Position[];
@@ -41,6 +44,7 @@ const colorOf = ({ type, unique }: Entity) => {
 export function WorldMap({
   player,
   playerName,
+  map,
   area,
   entities,
   walkScript,
@@ -52,7 +56,7 @@ export function WorldMap({
   const id = useId();
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<Position | null>(null);
-  const [zoom, setZoom] = useState(2);
+  const [zoom, setZoom] = useState(3);
   const [offset, setOffset] = useState<Position>({ x: 0, y: 0 });
   const [longSide, setLongSide] = useState(700);
 
@@ -62,6 +66,7 @@ export function WorldMap({
   const center = mesh
     ? { x: player.x + offset.x, y: player.y + offset.y }
     : { x: player.x, y: player.y };
+  const tiles = useTiles(useBot().pictures, map, center, span / 2 + 8);
   const moved = offset.x !== 0 || offset.y !== 0;
 
   useLayoutEffect(() => {
@@ -151,7 +156,25 @@ export function WorldMap({
             transition: mesh ? undefined : "transform 220ms linear",
           }}
         >
-          {["fine", "sector"].map((grid) => (
+          {tiles.map(({ name, source, x, y }) => (
+            <image
+              key={name}
+              href={source}
+              x={x}
+              y={-y - SECTOR}
+              // A little over the edge, or thin seams show between the tiles.
+              width={SECTOR + pixel}
+              height={SECTOR + pixel}
+              preserveAspectRatio="none"
+              className="animate-in duration-500 fade-in"
+            />
+          ))}
+          {tiles.length > 0 && (
+            <rect x={center.x - 400} y={-center.y - 400} width={800} height={800} fill="var(--map-veil)" />
+          )}
+
+          {/* The game's map needs no lines to find your way around. */}
+          {(tiles.length ? [] : ["fine", "sector"]).map((grid) => (
             <rect
               key={grid}
               x={center.x - 400}
@@ -224,8 +247,13 @@ export function WorldMap({
                     />
                   )}
                   <Mark entity={entity} pixel={pixel} />
+                  {entity.health !== null && entity.health > 0 && (
+                    <Health pixel={pixel} percent={entity.health} wide={entity.selected || entity.unique} />
+                  )}
                   {(selected || entity.type === "party" || entity.unique) && (
-                    <Name pixel={pixel}>{entity.name}</Name>
+                    <Name pixel={pixel} above={entity.health === null ? 13 : 23}>
+                      {entity.name}
+                    </Name>
                   )}
                 </g>
               );
@@ -305,16 +333,46 @@ function Mark({ entity, pixel }: { entity: Entity; pixel: number }) {
   return <circle r={entity.type === "cos" ? size * 0.7 : size} {...look} />;
 }
 
-function Name({ pixel, children }: { pixel: number; children: string }) {
+/** What a monster has left, on the same small bar as on the Dashboard. */
+function Health({ pixel, percent, wide }: { pixel: number; percent: number; wide: boolean }) {
+  const width = wide ? 32 : 22;
+  const top = wide ? -18 : -15;
+  return (
+    <g className="pointer-events-none">
+      <rect
+        x={pixel * (-width / 2 - 1)}
+        y={pixel * (top - 1)}
+        width={pixel * (width + 2)}
+        height={pixel * 6}
+        rx={pixel * 3}
+        fill="var(--map-marker-edge)"
+      />
+      <rect
+        x={(pixel * -width) / 2}
+        y={pixel * top}
+        width={pixel * Math.max(4, (width * percent) / 100)}
+        height={pixel * 4}
+        rx={pixel * 2}
+        fill="var(--hp)"
+        style={{ transition: "width 400ms ease-out" }}
+      />
+    </g>
+  );
+}
+
+function Name({ pixel, above = 13, children }: { pixel: number; above?: number; children: string }) {
   return (
     <text
-      y={pixel * -13}
+      // Scaled, as the browser spaces words badly at font sizes of a few world units.
+      transform={`scale(${pixel})`}
+      y={-above}
       textAnchor="middle"
-      fontSize={pixel * 12}
+      fontSize={12}
       fontWeight={500}
       fill="var(--map-marker)"
       stroke="var(--map-marker-edge)"
-      strokeWidth={pixel * 3}
+      strokeWidth={3}
+      strokeLinejoin="round"
       paintOrder="stroke"
       className="pointer-events-none"
     >

@@ -12,17 +12,16 @@ export interface BotData {
   /** `code` is what the bot stores, `name` what it shows. */
   masteries: { code: string; name: string; level: number }[];
   /** Buffs on the character, whoever cast them. */
-  activeBuffs: { id: number; name: string }[];
+  activeBuffs: { id: number; name: string; icon: string | null }[];
   party: Party | null;
   partyMatching: PartyMatching;
   /** Buffs that can be cast on others. A limit of 0 means no limit. */
-  partyBuffs: { id: number; name: string; limit: number; outdated: boolean }[];
+  partyBuffs: { id: number; name: string; icon: string | null; limit: number; outdated: boolean }[];
   /** Null for storage that hasn't been opened, or a pet that isn't out. */
   containers: Record<ContainerId, Container | null>;
   /** Places the character can go with a reverse return scroll. */
   reversePlaces: string[];
   shops: Record<Store, Product[]>;
-  entities: Entity[];
   /** What's left of the walk script the bot is running. */
   walkScript: Position[];
   navMesh: NavMesh | null;
@@ -77,6 +76,8 @@ export interface ServerQueue {
 export interface Skill {
   id: number;
   name: string;
+  /** The game's picture for it, see pictures.ts. */
+  icon: string | null;
   level: number;
   /** "Ability" for skills that come from an item. */
   mastery: string;
@@ -149,6 +150,7 @@ export interface InventoryItem {
   slot: number;
   code: string;
   name: string;
+  icon: string | null;
   amount: number;
   rarity: string;
   kind: "potion" | "pill" | "scroll" | "weapon" | "armor" | "accessory" | "ammo" | "alchemy" | "other";
@@ -166,6 +168,7 @@ export interface Container {
 export interface Product {
   code: string;
   name: string;
+  icon: string | null;
   equipment: boolean;
 }
 
@@ -180,7 +183,11 @@ export interface Entity {
   level: number;
   position: Position;
   /** Unique monsters stand out on the map. */
-  unique?: boolean;
+  unique: boolean;
+  /** What the character is fighting right now. */
+  selected: boolean;
+  /** Percent, for monsters. Null when the game doesn't say. */
+  health: number | null;
 }
 
 /** Axis-aligned cells of one sector, in world coordinates. */
@@ -238,6 +245,7 @@ export interface ItemFilter {
 export interface CatalogItem {
   code: string;
   name: string;
+  icon: string | null;
   level: number;
   gender: "Male" | "Female" | null;
 }

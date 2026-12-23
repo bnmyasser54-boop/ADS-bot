@@ -57,6 +57,8 @@
   --map-marker: oklch(0.265 0.032 204);
   --map-marker-edge: oklch(1 0 0);
   --map-aura: oklch(0.55 0.11 62);
+  /* Over the game's own map, which is painted for a night of its own. */
+  --map-veil: oklch(0.93 0.03 95 / 0.4);
 }
 
 .dark {
@@ -104,6 +106,7 @@
   --map-marker: oklch(0.975 0.014 92);
   --map-marker-edge: oklch(0.2 0.028 204);
   --map-aura: oklch(0.85 0.082 84);
+  --map-veil: oklch(0.2 0.035 200 / 0.22);
 }
 
 @theme inline {

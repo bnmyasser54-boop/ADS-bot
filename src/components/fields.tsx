@@ -6,8 +6,9 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { Minus, Plus, X, type LucideIcon } from "lucide-react";
+import { Minus, Plus, Sparkle, X, type LucideIcon } from "lucide-react";
 
+import { GameIcon } from "@/components/GameIcon";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -345,6 +346,8 @@ export function PathField({ id, label, value, target, placeholder, onChange }: P
 export interface Option<V> {
   value: V;
   label: string;
+  /** The game's picture for it, if it has one. */
+  icon?: string | null;
 }
 
 interface SelectFieldProps<V> {
@@ -381,13 +384,15 @@ export function SelectField<V extends string | number>({
         id={id}
         size="sm"
         aria-label={label}
-        className={cn("w-44 max-w-full text-[13px]", className)}
+        // An icon takes nothing away from the name next to it.
+        className={cn("max-w-full text-[13px]", options.some(({ icon }) => icon) ? "w-52" : "w-44", className)}
       >
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent position="popper" align="end" className="max-h-72">
         {options.map((option, position) => (
           <SelectItem key={option.value} value={String(position)}>
+            {option.icon && <GameIcon icon={option.icon} fallback={Sparkle} className="size-5 rounded-[5px]" />}
             {option.label}
           </SelectItem>
         ))}

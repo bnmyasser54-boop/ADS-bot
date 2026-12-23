@@ -25,6 +25,7 @@ import {
   Th,
   ToggleRow,
 } from "@/components/fields";
+import { GameIcon } from "@/components/GameIcon";
 import { Meter } from "@/components/Meter";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -161,20 +162,23 @@ function ItemRow({
   onSelect: () => void;
 }) {
   const { itemsAtTrainplace, autoUseAccordingToPurpose } = useBot().config.inventory;
-  const Icon = KIND_ICONS[item.kind];
   const automatic =
     itemsAtTrainplace.includes(item.code) || autoUseAccordingToPurpose.includes(item.code);
 
   return (
     <tr data-selected={selected || undefined} className="group relative">
-      <Td className="w-full">
+      <Td className="w-full py-1.5">
         <button
           type="button"
           aria-pressed={selected}
           onClick={onSelect}
           className="flex cursor-pointer items-center gap-3 rounded-sm text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50 focus-visible:after:ring-inset"
         >
-          <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <GameIcon
+            icon={item.icon}
+            fallback={KIND_ICONS[item.kind]}
+            rare={item.rarity !== "Normal"}
+          />
           <span className="flex flex-wrap items-baseline gap-x-3">
             {item.name}
             {automatic && (
@@ -203,7 +207,17 @@ function ItemPanel({ container, item }: { container: ContainerId; item: Inventor
     list.includes(code) ? list.filter((other) => other !== code) : [...list, code];
 
   return (
-    <Panel title={name}>
+    <Panel
+      title={name}
+      action={
+        <GameIcon
+          icon={item.icon}
+          fallback={KIND_ICONS[item.kind]}
+          rare={item.rarity !== "Normal"}
+          className="size-9 rounded-[9px]"
+        />
+      }
+    >
       <div className="flex flex-wrap gap-2 pb-1.5">
         <Button
           type="button"

@@ -188,6 +188,26 @@ internal sealed class BotSettings
         }
     }
 
+    /// <summary>
+    ///     Numbers that turned nullable in one OasisBot version or another. Naming
+    ///     such a property in the code ties the plugin to the version it was built
+    ///     with, and every other bot then answers "method not found".
+    /// </summary>
+    private void MapNumbers<T>(string section, Func<T> owner, object empty, params string[] properties)
+    {
+        foreach (var name in properties)
+        {
+            var property = typeof(T).GetProperty(name) ?? throw new MissingMemberException(typeof(T).Name, name);
+            var number = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            Add(
+                section,
+                char.ToLowerInvariant(name[0]) + name[1..],
+                () => property.GetValue(owner()) ?? empty,
+                value => property.SetValue(owner(), Json.To(value, number))
+            );
+        }
+    }
+
     private static BotConfig Bot => GlobalConfig.Profile.Bot;
 
     private void DeclareGeneral()
@@ -423,18 +443,9 @@ internal sealed class BotSettings
                 Owner().ResurrectionSkillId = id;
             }
         );
-        Add(
-            "skills",
-            "resDelaySeconds",
-            () => Owner().ResDelaySeconds ?? SkillConfig.DefaultResDelaySeconds,
-            value => Owner().ResDelaySeconds = (ushort)Json.To(value, typeof(ushort))
-        );
-        Add(
-            "skills",
-            "resRadius",
-            () => Owner().ResRadius ?? SkillConfig.DefaultResRadius,
-            value => Owner().ResRadius = (ushort)Json.To(value, typeof(ushort))
-        );
+        // What the bot uses for characters saved without these two.
+        MapNumbers("skills", Owner, 120, nameof(SkillConfig.ResDelaySeconds));
+        MapNumbers("skills", Owner, 100, nameof(SkillConfig.ResRadius));
         Map(
             "skills",
             Owner,
@@ -459,23 +470,14 @@ internal sealed class BotSettings
     {
         static ProtectionConfig Owner() => PlayerConfig.Profile.Protection;
 
-        foreach (
-            var skill in new[]
-            {
-                nameof(ProtectionConfig.HpSkillId),
-                nameof(ProtectionConfig.MpSkillId),
-                nameof(ProtectionConfig.BadStatusSkillId),
-            }
-        )
-        {
-            var property = typeof(ProtectionConfig).GetProperty(skill)!;
-            Add(
-                "protection",
-                char.ToLowerInvariant(skill[0]) + skill[1..],
-                () => (uint?)property.GetValue(Owner()) ?? 0,
-                value => property.SetValue(Owner(), Json.Id(value))
-            );
-        }
+        MapNumbers(
+            "protection",
+            Owner,
+            0,
+            nameof(ProtectionConfig.HpSkillId),
+            nameof(ProtectionConfig.MpSkillId),
+            nameof(ProtectionConfig.BadStatusSkillId)
+        );
         Map(
             "protection",
             Owner,

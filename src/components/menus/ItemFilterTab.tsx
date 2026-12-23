@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, Search, User } from "lucide-react";
+import { ChevronDown, Package, Search, User } from "lucide-react";
 
 import { Chip, EmptyNote, NumberField, Panel, Table, Td, Th } from "@/components/fields";
+import { GameIcon } from "@/components/GameIcon";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -280,12 +281,17 @@ export function ItemFilterTab() {
               </tr>
             </thead>
             <tbody>
-              {page?.items.map(({ code, name, level, gender }) => {
+              {page?.items.map(({ code, name, icon, level, gender }) => {
                 const pickup = shopping.pickupList.includes(code);
                 const alone = pickup && shopping.pickupOnlyCharacter.includes(code);
                 return (
                   <tr key={code} className="group">
-                    <Td className="w-full min-w-32">{name}</Td>
+                    <Td className="w-full min-w-40 py-1.5">
+                      <span className="flex items-center gap-3">
+                        <GameIcon icon={icon} fallback={Package} />
+                        {name}
+                      </span>
+                    </Td>
                     <Td className="tabular-nums">{level}</Td>
                     <Td className="text-muted-foreground">{gender ?? "–"}</Td>
                     <Td className="py-1">

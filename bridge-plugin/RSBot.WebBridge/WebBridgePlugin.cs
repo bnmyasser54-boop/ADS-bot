@@ -64,11 +64,12 @@ public class WebBridgePlugin : IPlugin
         var matching = new PartyMatching();
         var settings = new BotSettings(feeds.Warn);
         var data = new BotData(feeds, matching, client);
+        var surroundings = new Surroundings(feeds);
         var actions = new BotActions(feeds, matching, client);
 
         // The only one that works without a token, so it says nothing about the bot.
         routes.Register("GET", "/health", _ => Json.Of(new { Ok = true }));
-        routes.Register("GET", "/status", _ => Json.Of(BotStatus.Read(feeds)));
+        routes.Register("GET", "/status", _ => Json.Of(BotStatus.Read(feeds, surroundings)));
         routes.Register(
             "GET",
             "/logs",
@@ -76,6 +77,11 @@ public class WebBridgePlugin : IPlugin
         );
         routes.Register("GET", "/data", _ => data.Read());
         routes.Register("GET", "/items", request => Json.Of(GameItems.Search(request.Query)));
+        routes.Register(
+            "POST",
+            "/pictures",
+            async request => Pictures.Read(Json.Object(await request.ReadJsonAsync()))
+        );
         routes.Register("GET", "/config", _ => settings.Read());
         routes.Register(
             "PATCH",

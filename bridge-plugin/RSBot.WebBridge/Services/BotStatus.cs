@@ -19,7 +19,7 @@ internal static class BotStatus
     /// <summary>The tab the bot is set to, without the "RSBot." in front.</summary>
     public static string BotBase => (Kernel.Bot?.Botbase?.Name ?? "RSBot.Training").Replace("RSBot.", "");
 
-    public static object Read(Feeds feeds)
+    public static object Read(Feeds feeds, Surroundings surroundings)
     {
         var player = Game.Player;
         var position = player?.Movement.Source ?? default;
@@ -43,7 +43,9 @@ internal static class BotStatus
                     player.Level,
                     Region = RegionName(position.Region),
                     Position = new { X = Json.Coordinate(position.X), Y = Json.Coordinate(position.Y) },
+                    Map = surroundings.Map(player),
                 },
+            Entities = player == null ? Array.Empty<object>() : surroundings.Entities(player),
             TrainingArea = area == null
                 ? null
                 : new

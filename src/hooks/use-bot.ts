@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useMemo } from "react";
 
 import type { BotConfig, ConfigChange, SettingPath } from "@/lib/bridge/config";
 import type { BotAction, BotData, ItemFilter, ItemPage, Skill } from "@/lib/bridge/data";
+import type { Pictures } from "@/lib/bridge/pictures";
 import type { CommandResult, HubStatus } from "@/lib/bridge/types";
 
 /**
@@ -18,6 +19,8 @@ export interface Bot {
   /** `done` is the toast to show when it worked. */
   act: (action: BotAction, done?: string) => Promise<CommandResult>;
   searchItems: (filter: ItemFilter) => Promise<ItemPage>;
+  /** The game's icons and map. Components use GameIcon and useTiles for them. */
+  pictures: Pictures;
 }
 
 export const BotContext = createContext<Bot | null>(null);
@@ -55,12 +58,12 @@ export function useSkillOptions(wanted: Skill["kind"] | "self") {
 
   return useMemo(
     () => [
-      { value: 0, label: "None" },
+      { value: 0, label: "None", icon: null },
       ...skills
         .filter(({ self, kind, outdated }) =>
           wanted === "self" ? self : kind === wanted && !(kind === "resurrection" && outdated),
         )
-        .map(({ id, name }) => ({ value: id, label: name })),
+        .map(({ id, name, icon }) => ({ value: id, label: name, icon })),
     ],
     [skills, wanted],
   );

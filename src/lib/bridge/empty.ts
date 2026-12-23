@@ -202,7 +202,6 @@ export function emptyData(): BotData {
     containers: record(CONTAINERS, () => null),
     reversePlaces: [],
     shops: record(STORES, () => []),
-    entities: [],
     walkScript: [],
     navMesh: null,
     statistics: {

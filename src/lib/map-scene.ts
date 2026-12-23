@@ -1,20 +1,29 @@
-import type { Position, TrainingArea } from "@/lib/bridge/types";
+import type { Entity } from "@/lib/bridge/data";
+import type { Pictures } from "@/lib/bridge/pictures";
+import type { GameMap, Position, TrainingArea } from "@/lib/bridge/types";
 import { distanceBetween } from "@/lib/format";
+import { SECTOR, tilesWithin } from "@/lib/map-tiles";
 
 /**
  * Draws the training map: raked sand that parts around the training area, with
  * the character as a dot. The lines are the streamlines of a flow around a
- * circle, which is why they close up smoothly when the area moves.
+ * circle, which is why they close up smoothly when the area moves. The game's
+ * own map comes up out of the sand as soon as its pictures are here, and what's
+ * nearby walks on it.
  *
  * It only animates while something is changing, so an idle hub costs nothing.
- * There are two canvases. The ground (sand, water, shoreline) is expensive and
- * barely moves while the bot runs, so it redraws far less often than the actors
- * (the character and the ripples).
+ * There are two canvases. The ground (map, sand, water, shoreline) is expensive
+ * and barely moves while the bot runs, so it redraws far less often than the
+ * actors (the character, everyone around it and the ripples).
  */
 
 export interface MapState {
   position: Position | null;
   area: TrainingArea | null;
+  /** The game's map of this place. */
+  map: GameMap | null;
+  /** Who to show around the character. */
+  nearby: Entity[];
   running: boolean;
   buffing: boolean;
   /** False jumps straight to each new state and never loops. */
@@ -30,6 +39,18 @@ export interface MapPalette {
   marker: string;
   markerEdge: string;
   aura: string;
+  veil: string;
+  monster: string;
+  unique: string;
+  party: string;
+}
+
+/** Someone on the map, on the way to where the game last said they were. */
+interface Neighbor extends Position {
+  entity: Entity;
+  /** Fades in when they appear, and out once they're gone. */
+  shown: number;
+  gone: boolean;
 }
 
 interface Size {
@@ -79,6 +100,8 @@ export class MapScene {
   private state: MapState = {
     position: null,
     area: null,
+    map: null,
+    nearby: [],
     running: false,
     buffing: false,
     animated: true,
@@ -97,6 +120,16 @@ export class MapScene {
   private wind = 0;
   private trail: Position[] = [];
   private pulse: number | null = null;
+  private readonly neighbors = new Map<number, Neighbor>();
+  /** How far the game's map has come up out of the sand. */
+  private land = 0;
+
+  /** The game's map as it is on screen now, painted only when that changes. */
+  private readonly picture = document.createElement("canvas").getContext("2d")!;
+  private pictureView = "";
+  private readonly tiles = new Map<string, HTMLImageElement>();
+  private readonly unsubscribe: () => void;
+  private readonly font: string;
 
   private raf = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -110,9 +143,12 @@ export class MapScene {
     actors: HTMLCanvasElement,
     private readonly label: HTMLElement,
     private palette: MapPalette,
+    private readonly pictures: Pictures,
   ) {
     this.ground = ground.getContext("2d")!;
     this.actors = actors.getContext("2d")!;
+    this.font = `500 12px ${getComputedStyle(label).fontFamily}`;
+    this.unsubscribe = pictures.subscribe(this.repaint);
   }
 
   update(state: MapState) {
@@ -132,7 +168,8 @@ export class MapScene {
       state.area !== null &&
       previous.area?.x === state.area.x &&
       previous.area.y === state.area.y &&
-      previous.area.radius === state.area.radius;
+      previous.area.radius === state.area.radius &&
+      previous.map?.tiles === state.map?.tiles;
     if (sameGround) this.drawActors();
     else this.draw();
   }
@@ -141,6 +178,8 @@ export class MapScene {
     this.size = size;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     fitCanvas(this.ground, size.width, size.height, ratio);
+    fitCanvas(this.picture, size.width, size.height, ratio);
+    this.pictureView = "";
     // The actors stop where the readout starts, so its blur isn't redone for them.
     const reach = Math.max(0, size.height - size.inset + 12);
     fitCanvas(this.actors, size.width, reach, ratio);
@@ -152,12 +191,20 @@ export class MapScene {
 
   setPalette(palette: MapPalette) {
     this.palette = palette;
-    this.draw();
+    this.repaint();
   }
 
   destroy() {
+    this.unsubscribe();
     this.rest();
   }
+
+  /** Something about the game's map is different: a picture came in, or the theme. */
+  private repaint = () => {
+    this.pictureView = "";
+    if (this.state.animated) this.wake();
+    else this.draw();
+  };
 
   /* ---------------------------------------------------------------- motion */
 
@@ -239,6 +286,14 @@ export class MapScene {
     }
 
     if (this.followPlayer(position, seconds)) slow = true;
+    if (this.followNeighbors(seconds)) slow = true;
+
+    const land = this.hasLand ? 1 : 0;
+    if (this.land !== land) {
+      this.land = ease(this.land, land, 3.2, seconds);
+      if (Math.abs(this.land - land) < 0.01) this.land = land;
+      fast = true;
+    }
 
     if (this.pulse !== null) {
       this.pulse += seconds / 1.1;
@@ -292,6 +347,41 @@ export class MapScene {
     return true;
   }
 
+  private followNeighbors(seconds: number) {
+    this.meetNeighbors();
+    let moving = false;
+    for (const [id, neighbor] of this.neighbors) {
+      const { entity, gone } = neighbor;
+      const shown = gone ? 0 : 1;
+      if (neighbor.shown !== shown) {
+        neighbor.shown = ease(neighbor.shown, shown, 7, seconds);
+        if (Math.abs(neighbor.shown - shown) < 0.02) neighbor.shown = shown;
+        moving = true;
+      }
+      if (gone && !neighbor.shown) this.neighbors.delete(id);
+      if (distanceBetween(neighbor, entity.position) > 0.03) {
+        neighbor.x = ease(neighbor.x, entity.position.x, 4, seconds);
+        neighbor.y = ease(neighbor.y, entity.position.y, 4, seconds);
+        moving = true;
+      }
+    }
+    return moving;
+  }
+
+  /** Matches the dots on the map with who the game says is there. */
+  private meetNeighbors() {
+    for (const neighbor of this.neighbors.values()) neighbor.gone = true;
+    for (const entity of this.state.nearby) {
+      const known = this.neighbors.get(entity.id);
+      if (known && distanceBetween(known, entity.position) < 60) {
+        known.entity = entity;
+        known.gone = false;
+      } else {
+        this.neighbors.set(entity.id, { ...entity.position, entity, shown: 0, gone: false });
+      }
+    }
+  }
+
   private jump() {
     const { position, area, running, buffing } = this.state;
     const anchor = area ?? position;
@@ -305,6 +395,9 @@ export class MapScene {
     this.openSpeed = 0;
     this.energy = running ? 1 : 0;
     this.aura = buffing ? 1 : 0;
+    this.neighbors.clear();
+    this.meetNeighbors();
+    for (const neighbor of this.neighbors.values()) neighbor.shown = 1;
   }
 
   /* --------------------------------------------------------------- drawing */
@@ -338,6 +431,11 @@ export class MapScene {
 
   private draw() {
     if (!this.size.width) return;
+    // Without motion there is no step that would bring the map up.
+    if (!this.state.animated) {
+      this.paintPicture();
+      this.land = this.hasLand ? 1 : 0;
+    }
     this.drawGround();
     this.drawActors();
   }
@@ -345,7 +443,9 @@ export class MapScene {
   private drawGround() {
     const { ground: context, ring } = this;
     context.clearRect(0, 0, this.size.width, this.size.height);
+    this.paintPicture();
     this.drawSand(context, ring);
+    this.drawLand(context);
     if (this.area) this.drawArea(context, ring);
     if (this.pulse !== null) this.drawPulse(context, ring, this.pulse);
   }
@@ -354,7 +454,83 @@ export class MapScene {
     const { actors: context, ring } = this;
     context.clearRect(0, 0, this.size.width, this.size.height);
     if (this.area && this.energy > 0) this.drawRipples(context, ring);
+    this.drawNeighbors(context);
     this.drawPlayer(context, ring);
+  }
+
+  /** Whether any picture of the game's map is on screen. */
+  private get hasLand() {
+    return [...this.tiles.values()].some((tile) => tile.complete && tile.naturalWidth > 0);
+  }
+
+  /** Puts the tiles of the game's map together, clear of the status text. */
+  private paintPicture() {
+    const { picture: context, scale, focus } = this;
+    const { width, height } = this.size;
+    const { map } = this.state;
+    if (!map || !this.camera) {
+      this.tiles.clear();
+      return;
+    }
+    const view = [this.camera.x.toFixed(2), this.camera.y.toFixed(2), scale.toFixed(3), map.tiles].join();
+    if (view === this.pictureView) return;
+    this.pictureView = view;
+    context.clearRect(0, 0, width, height);
+    context.imageSmoothingQuality = "high";
+
+    const from = { x: this.camera.x - focus.x / scale, y: this.camera.y - (height - focus.y) / scale };
+    const to = { x: from.x + width / scale, y: from.y + height / scale };
+    const wanted = tilesWithin(map, from, to);
+    const names = wanted.map(({ name }) => name);
+    this.pictures.load(names);
+    for (const name of this.tiles.keys()) if (!names.includes(name)) this.tiles.delete(name);
+
+    for (const { name, x, y } of wanted) {
+      const source = this.pictures.get(name);
+      if (!source) continue;
+      let image = this.tiles.get(name);
+      if (!image) {
+        image = new Image();
+        image.onload = this.repaint;
+        image.src = source;
+        this.tiles.set(name, image);
+      }
+      if (!image.complete || !image.naturalWidth) continue;
+      // Whole pixels, or thin seams show between the tiles.
+      const corner = this.project({ x, y: y + SECTOR });
+      const opposite = this.project({ x: x + SECTOR, y });
+      const left = Math.round(corner.x);
+      const top = Math.round(corner.y);
+      context.drawImage(image, left, top, Math.round(opposite.x) - left, Math.round(opposite.y) - top);
+    }
+
+    context.save();
+    context.globalCompositeOperation = "source-atop";
+    context.fillStyle = this.palette.veil;
+    context.fillRect(0, 0, width, height);
+    context.globalCompositeOperation = "destination-out";
+    const reach = Math.min(width * 0.62, 560);
+    const text = context.createRadialGradient(0, 0, 0, 0, 0, reach);
+    text.addColorStop(0, "rgba(0,0,0,1)");
+    text.addColorStop(0.45, "rgba(0,0,0,0.86)");
+    text.addColorStop(1, "rgba(0,0,0,0)");
+    context.fillStyle = text;
+    context.fillRect(0, 0, reach, Math.min(reach, height));
+    context.restore();
+  }
+
+  /** The game's map takes the place of the sand, which only stays as faint contours. */
+  private drawLand(context: CanvasRenderingContext2D) {
+    if (!this.land) return;
+    const { width, height } = this.size;
+    context.save();
+    context.globalAlpha = this.land * 0.88;
+    context.globalCompositeOperation = "destination-out";
+    context.drawImage(this.picture.canvas, 0, 0, width, height);
+    context.globalAlpha = this.land;
+    context.globalCompositeOperation = "destination-over";
+    context.drawImage(this.picture.canvas, 0, 0, width, height);
+    context.restore();
   }
 
   private drawSand(context: CanvasRenderingContext2D, ring: Position) {
@@ -441,7 +617,8 @@ export class MapScene {
     );
     water.addColorStop(0, palette.waterCore);
     water.addColorStop(1, palette.waterEdge);
-    context.globalAlpha = 0.62 + energy * 0.38;
+    // Shallow over the game's map, so what's on the ground stays visible.
+    context.globalAlpha = (0.62 + energy * 0.38) * (1 - this.land * 0.55);
     context.fillStyle = water;
     circle(context, ring, radius);
     context.fill();
@@ -492,6 +669,72 @@ export class MapScene {
       context.stroke();
     }
     context.globalAlpha = 1;
+  }
+
+  /** Everyone around the character, and how much HP the monsters have left. */
+  private drawNeighbors(context: CanvasRenderingContext2D) {
+    const { palette } = this;
+    const { width, height, inset } = this.size;
+    // The one being fought goes on top, then the party.
+    const rank = ({ entity }: Neighbor) => (entity.selected ? 2 : entity.type === "party" ? 1 : 0);
+    const neighbors = [...this.neighbors.values()].sort((left, right) => rank(left) - rank(right));
+
+    context.save();
+    context.font = this.font;
+    context.textAlign = "center";
+    context.lineJoin = "round";
+    for (const neighbor of neighbors) {
+      const { entity, shown } = neighbor;
+      const spot = this.project(neighbor);
+      if (spot.x < -8 || spot.x > width + 8 || spot.y < -8 || spot.y > height - inset + 8) continue;
+      const party = entity.type === "party";
+      const color = party ? palette.party : entity.unique ? palette.unique : palette.monster;
+      const size = (entity.unique ? 5.5 : 4.25) * (0.5 + shown * 0.5);
+
+      context.fillStyle = color;
+      context.globalAlpha = shown * 0.22;
+      circle(context, spot, size + 4);
+      context.fill();
+      context.globalAlpha = shown;
+      circle(context, spot, size);
+      context.fill();
+      context.lineWidth = 1.25;
+      context.strokeStyle = palette.markerEdge;
+      context.stroke();
+      if (entity.selected) {
+        context.lineWidth = 1.5;
+        context.strokeStyle = palette.marker;
+        circle(context, spot, size + 4.5);
+        context.stroke();
+      }
+
+      const top = spot.y - size - (entity.selected ? 14 : 10);
+      if (entity.health !== null) {
+        this.drawHealth(context, spot.x, top, entity.selected || entity.unique ? 32 : 22, entity.health);
+      }
+      if (party || entity.unique) {
+        const line = entity.health === null ? top + 1 : top - 5;
+        context.lineWidth = 3;
+        context.strokeStyle = palette.markerEdge;
+        context.strokeText(entity.name, spot.x, line);
+        context.fillStyle = palette.marker;
+        context.fillText(entity.name, spot.x, line);
+      }
+    }
+    context.restore();
+  }
+
+  private drawHealth(context: CanvasRenderingContext2D, x: number, y: number, width: number, health: number) {
+    const left = x - width / 2;
+    context.fillStyle = this.palette.markerEdge;
+    context.beginPath();
+    context.roundRect(left - 1, y - 1, width + 2, 6, 3);
+    context.fill();
+    if (health <= 0) return;
+    context.fillStyle = this.palette.monster;
+    context.beginPath();
+    context.roundRect(left, y, Math.max(4, (width * health) / 100), 4, 2);
+    context.fill();
   }
 
   private drawPlayer(context: CanvasRenderingContext2D, ring: Position) {

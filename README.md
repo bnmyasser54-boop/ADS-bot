@@ -29,7 +29,7 @@ OasisBot-Hub.exe  ──HTTP, 127.0.0.1:7710-7799──►  RSBot.WebBridge.dll 
 
 ## التشغيل
 
-1. نزّل نسخة nightly من OasisBot بتاريخ `2026-12-22`. النسخة المستقرة `2.10.1` قديمة على البلجن.
+1. نزّل نسخة nightly من OasisBot بتاريخ `2026-12-22`. النسخة المستقرة `2.10.1` قديمة على البلجن. البلجن بيتجرّب على `2026-12-09` كمان، والنسخ اللي قبلها ناقصها PyPlugins والبحث عن party.
 2. حط `RSBot.WebBridge.dll` في `Data/Plugins` جوه فولدر البوت.
 3. افتح `OasisBot-Hub.exe`. ويندوز هيسألك على صلاحية الـ administrator، وافق عليها، لأن OasisBot مش بيتفتح من غيرها.
 4. دوس Add account وحدد مكان `OasisBot.exe`، وبعدها دوس Open bot.
@@ -52,7 +52,7 @@ OasisBot-Hub.exe  ──HTTP, 127.0.0.1:7710-7799──►  RSBot.WebBridge.dll 
 
 كل workflow بيشتغل لوحده لما ملفاته تتغير، وكلهم بكاش.
 
-`webbridge-plugin.yml` كمان بيشغّل البلجن جوه نوافذ OasisBot الحقيقية بشخصية وهمية، وبيتأكد إن كل إعداد بيتحفظ صح. لو غيرت `OASISBOT_REF` وحاجة في البوت اتغير اسمها، هيقولك هي إيه.
+`webbridge-plugin.yml` كمان بيشغّل نفس الـ DLL جوه نوافذ OasisBot الحقيقية بشخصية وهمية، وبيتأكد إن كل إعداد بيتحفظ صح. بيعمل ده مرتين: في أحدث نسخة وفي نسخة أقدم، لأن الإعداد اللي نوعه اتغير بين النسختين بيبوظ في واحدة منهم بس. لو غيرت `OASISBOT_REF` وحاجة في البوت اتغير اسمها، هيقولك هي إيه.
 
 ## عايز تعدل إيه؟
 
@@ -66,6 +66,9 @@ OasisBot-Hub.exe  ──HTTP, 127.0.0.1:7710-7799──►  RSBot.WebBridge.dll 
 | أوامر البوت وكل الزراير | `bridge-plugin/RSBot.WebBridge/Services/BotActions.cs` |
 | قراءة وحفظ إعدادات البوت | `bridge-plugin/RSBot.WebBridge/Services/BotSettings.cs` |
 | البيانات اللي الصفحات بتعرضها | `bridge-plugin/RSBot.WebBridge/Services/BotData.cs` |
+| الوحوش والـ party على الخريطة، والـ HP بتاعهم | `bridge-plugin/RSBot.WebBridge/Services/Surroundings.cs` |
+| صور اللعبة (الأيقونات والخريطة) | `Pictures.cs` في نفس الفولدر، و`src/lib/bridge/pictures.ts` في الـ Hub |
+| شكل خريطة الـ Dashboard | `src/lib/map-scene.ts`، وصفحة Map في `src/components/menus/WorldMap.tsx` |
 | الحاجات اللي البلجن بيستخدمها من جوه البوت | `bridge-plugin/RSBot.WebBridge/Interop/Upstream.cs` |
 | اختبارات البلجن | `bridge-plugin/Tests` |
 | نسخة OasisBot اللي البلجن بيتبني عليها | `OASISBOT_REF` في `webbridge-plugin.yml` |

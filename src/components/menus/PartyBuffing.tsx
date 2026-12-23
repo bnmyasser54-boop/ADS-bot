@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { Trash2 } from "lucide-react";
+import { ShieldPlus, Trash2 } from "lucide-react";
 
 import { Chip, EmptyNote, IconButton, Panel } from "@/components/fields";
+import { GameIcon } from "@/components/GameIcon";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -161,17 +162,18 @@ export function PartyBuffing() {
           <ul>
             {partyBuffs
               .filter(({ outdated }) => !(hideLowerSkills && outdated))
-              .map(({ id, name, limit }) => {
+              .map(({ id, name, icon, limit }) => {
                 const used = members.filter(({ buffs }) => buffs.includes(id)).length;
                 const checked = member?.buffs.includes(id) ?? false;
                 return (
                   <li key={id}>
-                    <label className="-mx-2 flex h-9 cursor-pointer items-center gap-3 rounded-md px-2 transition-colors hover:bg-muted has-disabled:cursor-default has-disabled:opacity-60">
+                    <label className="-mx-2 flex h-10 cursor-pointer items-center gap-3 rounded-md px-2 transition-colors hover:bg-muted has-disabled:cursor-default has-disabled:opacity-60">
                       <Checkbox
                         checked={checked}
                         disabled={!member || (!checked && limit > 0 && used >= limit)}
                         onCheckedChange={() => toggleBuff(id)}
                       />
+                      <GameIcon icon={icon} fallback={ShieldPlus} />
                       <span className="flex-1 truncate">{name}</span>
                       <span className="text-[13px] text-muted-foreground tabular-nums">
                         {limit ? limit - used : "No limit"}

@@ -190,7 +190,7 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
   const mainRef = useRef<HTMLElement>(null);
 
   const { connection, error, status, config, data, logs, pending, lastRuns } = bridge;
-  const { run, updateConfig, act: sendAction, searchItems, connect: connectBridge } = bridge;
+  const { run, updateConfig, act: sendAction, searchItems, pictures, connect: connectBridge } = bridge;
   const confirmStop = account.confirmStop;
   const successToasts = account.successToasts;
   const running = status?.running ?? false;
@@ -279,8 +279,8 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
   );
 
   const bot = useMemo(
-    () => config && { config, running, characterName, update, act, searchItems },
-    [config, running, characterName, update, act, searchItems],
+    () => config && { config, running, characterName, update, act, searchItems, pictures },
+    [config, running, characterName, update, act, searchItems, pictures],
   );
 
   const manageConnection = useCallback(() => setConnectionOpen(true), []);
@@ -339,6 +339,7 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
                       status={status}
                       logs={logs}
                       pending={pending}
+                      pictures={pictures}
                       animateMap={account.animateMap}
                       onRun={handleRun}
                       onConnect={connectBridge}

@@ -8,7 +8,6 @@ using RSBot.Core.Components;
 using RSBot.Core.Objects;
 using RSBot.Core.Objects.Party;
 using RSBot.Core.Objects.Skill;
-using RSBot.Core.Objects.Spawn;
 using RSBot.NavMeshApi.Terrain;
 using RSBot.WebBridge.Interop;
 using RSBot.WebBridge.Protocol;
@@ -81,7 +80,6 @@ internal sealed class BotData
         Topic("containers", () => Containers(player));
         Topic("reversePlaces", () => ReversePlaces().Select(place => place.Name).ToList());
         Topic("shops", Shops);
-        Topic("entities", () => Entities(player));
         Topic("walkScript", WalkScript);
         Topic("navMesh", () => NavMesh(player));
         return json;
@@ -130,6 +128,7 @@ internal sealed class BotData
                 {
                     entry.Skill.Id,
                     Name = record.GetRealName(),
+                    Icon = Pictures.Icon(record.UI_IconFile),
                     Level = record.Basic_Level,
                     Mastery = entry.FromItem
                         ? "Ability"
@@ -173,9 +172,11 @@ internal sealed class BotData
     private static object ActiveBuffs(Player player) =>
         player
             .State.ActiveBuffs.ToArray()
-            .Select(buff => new { buff.Id, Name = buff.Record?.GetRealName() })
+            .Select(buff => new { buff.Id, Name = buff.Record?.GetRealName(), Icon = Pictures.Icon(buff.Record?.UI_IconFile) })
             .Concat(
-                player.State.ActiveItemPerks.Values.ToArray().Select(perk => new { Id = perk.ItemId, Name = perk.Item?.GetRealName() })
+                player
+                    .State.ActiveItemPerks.Values.ToArray()
+                    .Select(perk => new { Id = perk.ItemId, Name = perk.Item?.GetRealName(), Icon = Pictures.Icon(perk.Item?.AssocFileIcon) })
             )
             .Where(buff => !string.IsNullOrEmpty(buff.Name))
             .GroupBy(buff => buff.Id)
@@ -210,6 +211,7 @@ internal sealed class BotData
                 {
                     skill.Id,
                     Name = skill.Record.GetRealName(),
+                    Icon = Pictures.Icon(skill.Record.UI_IconFile),
                     Limit = marker >= 0 && marker + 3 < skill.Record.Params.Count ? skill.Record.Params[marker + 3] : 0,
                     Outdated = skill.IsLowLevel(),
                 };
@@ -218,7 +220,7 @@ internal sealed class BotData
 
     /* --------------------------------------------------------------- party */
 
-    private static PartyMember[] Members()
+    internal static PartyMember[] Members()
     {
         var members = Game.Party?.Members;
         if (members == null)
@@ -301,6 +303,7 @@ internal sealed class BotData
                         item.Slot,
                         Code = item.Record.CodeName,
                         Name = item.Record.GetRealName() + (item.OptLevel > 0 ? $" (+{item.OptLevel})" : ""),
+                        Icon = Pictures.Icon(item.Record.AssocFileIcon),
                         item.Amount,
                         Rarity = item.Record.IsEquip && item.Record.GetRarityName() is { Length: > 0 } rarity
                             ? rarity
@@ -368,59 +371,16 @@ internal sealed class BotData
             .Where(good => good.Item != null)
             // Every town sells the same things.
             .DistinctBy(good => good.Item.CodeName)
-            .Select(good => new { good.Code, Name = good.Item.GetRealName(), Equipment = good.Item.IsEquip })
+            .Select(good => new
+            {
+                good.Code,
+                Name = good.Item.GetRealName(),
+                Icon = Pictures.Icon(good.Item.AssocFileIcon),
+                Equipment = good.Item.IsEquip,
+            })
             .ToList();
 
     /* ----------------------------------------------------------------- map */
-
-    private const int SightRange = 150;
-
-    private static object Entities(Player player)
-    {
-        var here = player.Movement.Source;
-        var members = Members();
-        var found = new List<object>();
-
-        void Add(string type, long id, string name, int level, Position position, bool unique = false)
-        {
-            if (position.DistanceTo(here) <= SightRange)
-                found.Add(new { Id = id, Type = type, Name = string.IsNullOrWhiteSpace(name) ? "Unknown" : name, Level = level, Position = Place(position), Unique = unique });
-        }
-
-        foreach (var monster in Nearby<SpawnedMonster>())
-            Add(
-                "monster",
-                monster.UniqueId,
-                monster.Record?.GetRealName(),
-                monster.Record?.Level ?? 0,
-                monster.Movement.Source,
-                monster.Rarity is MonsterRarity.Unique or MonsterRarity.Unique2
-            );
-        foreach (var other in Nearby<SpawnedPlayer>())
-            if (members.All(member => member.Name != other.Name))
-                Add("player", other.UniqueId, other.Name, 0, other.Movement.Source);
-        // The server only counts members within the party, so their ids could be someone else's here.
-        foreach (var member in members)
-            if (member.Name != player.Name)
-                Add("party", (1L << 32) + member.MemberId, member.Name, member.Level, member.Position);
-        foreach (var npc in Nearby<SpawnedNpcNpc>())
-            Add("npc", npc.UniqueId, npc.Record?.GetRealName(), npc.Record?.Level ?? 0, npc.Movement.Source);
-        foreach (var cos in Nearby<SpawnedCos>())
-            if (cos.UniqueId != player.Vehicle?.UniqueId)
-                Add(
-                    "cos",
-                    cos.UniqueId,
-                    string.IsNullOrWhiteSpace(cos.Name) ? cos.Record?.GetRealName() : cos.Name,
-                    cos.Record?.Level ?? 0,
-                    cos.Movement.Source
-                );
-        foreach (var portal in Nearby<SpawnedPortal>())
-            Add("portal", portal.UniqueId, portal.Record?.GetRealName(), 0, portal.Movement.Source);
-        return found;
-    }
-
-    private static T[] Nearby<T>()
-        where T : SpawnedEntity => SpawnManager.TryGetEntities<T>(out var entities) ? entities.ToArray() : [];
 
     /// <summary>From the step the script is at to its end.</summary>
     private static object WalkScript()

@@ -14,9 +14,14 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using RSBot.Core;
 using RSBot.Core.Client.ReferenceObjects;
+using RSBot.Core.Components;
 using RSBot.Core.Event;
 using RSBot.Core.Objects;
+using RSBot.Core.Objects.Party;
 using RSBot.Core.Objects.Skill;
+using RSBot.Core.Objects.Spawn;
+using RSBot.Core.PlayerConfigProfile;
+using RSBot.FileSystem;
 using RSBot.WebBridge.Interop;
 using Action = System.Action;
 using Region = RSBot.Core.Objects.Region;
@@ -44,6 +49,7 @@ internal static class Program
     {
         var output = Path.GetFullPath(args.FirstOrDefault() ?? "bridge-replies");
         Directory.CreateDirectory(output);
+        Checks.WindowBugs = args.Skip(1).ToArray();
 
         // The same start as the bot's own Program.cs.
         CultureInfo.CurrentCulture = new CultureInfo("en-US");
@@ -162,6 +168,9 @@ internal static class Checks
     private const uint Teleport = 1004;
     private const uint Buff = 1005;
 
+    /// <summary>Settings that the window of the OasisBot under test gets wrong by itself.</summary>
+    public static string[] WindowBugs = [];
+
     public static async Task RunAsync(string output)
     {
         // The list fills itself when the class is first used.
@@ -179,6 +188,8 @@ internal static class Checks
         await Account();
         await Feeds();
         await Items();
+        await Around();
+        await Pictures(output);
 
         void Save(string name, JsonNode reply) => File.WriteAllText(Path.Combine(output, name), reply.ToJsonString());
         Save("config.json", await Program.Get("config"));
@@ -268,6 +279,7 @@ internal static class Checks
                 Basic_Group = $"SKILL_TEST_{id}",
                 Basic_Name = $"Skill {id}",
                 UI_SkillName = $"Skill {id}",
+                UI_IconFile = $@"skill\test_{id}.ddj",
                 Basic_Level = 1,
                 Basic_Activity = activity,
                 ReqCommon_Mastery1 = 1,
@@ -286,8 +298,8 @@ internal static class Checks
         Skill(Buff, 2, 0);
         reference.SkillMasteryData[1] = new RefSkillMastery { ID = 1, NameCode = "MASTERY_TEST" };
         reference.LevelData[50] = new RefLevel { Exp_C = 1000 };
-        reference.ItemData[1] = new RefObjItem { ID = 1, CodeName = "ITEM_TEST_SWORD", NameStrID = "Test sword", TypeID1 = 3, TypeID2 = 1, TypeID3 = 6, TypeID4 = 2, ItemClass = 1, ReqGender = 2 };
-        reference.ItemData[2] = new RefObjItem { ID = 2, CodeName = "ITEM_TEST_POTION", NameStrID = "Test potion", TypeID1 = 3, TypeID2 = 3, TypeID3 = 1, TypeID4 = 1, ItemClass = 1, ReqGender = 2 };
+        reference.ItemData[1] = new RefObjItem { ID = 1, CodeName = "ITEM_TEST_SWORD", NameStrID = "Test sword", AssocFileIcon = @"item\test_sword.ddj", TypeID1 = 3, TypeID2 = 1, TypeID3 = 6, TypeID4 = 2, ItemClass = 1, ReqGender = 2 };
+        reference.ItemData[2] = new RefObjItem { ID = 2, CodeName = "ITEM_TEST_POTION", NameStrID = "Test potion", AssocFileIcon = @"item\test_potion.ddj", TypeID1 = 3, TypeID2 = 3, TypeID3 = 1, TypeID4 = 1, ItemClass = 1, ReqGender = 2 };
 
         var inventory = (CharacterInventory)RuntimeHelpers.GetUninitializedObject(typeof(CharacterInventory));
         typeof(CharacterInventory)
@@ -354,6 +366,22 @@ internal static class Checks
 
     private static async Task Settings()
     {
+        // Characters saved by an older OasisBot have nothing in the settings that came
+        // later. The hub still needs a number there, or it can't show the page.
+        var skills = PlayerConfig.Profile.Skills;
+        foreach (var name in new[] { nameof(SkillConfig.ResRadius), nameof(SkillConfig.ResDelaySeconds) })
+        {
+            var property = typeof(SkillConfig).GetProperty(name)!;
+            var value = property.GetValue(skills);
+            // Not every OasisBot can leave them empty.
+            if (Nullable.GetUnderlyingType(property.PropertyType) != null)
+                property.SetValue(skills, null);
+            var sent = (await Program.Get("config"))["skills"]?[Json(name)];
+            Program.Check($"A character without {name} gets what the bot uses then", (int?)sent == (name == nameof(SkillConfig.ResRadius) ? 100 : 120), sent?.ToJsonString() ?? "Not sent");
+            property.SetValue(skills, value);
+        }
+        static string Json(string name) => char.ToLowerInvariant(name[0]) + name[1..];
+
         var original = (await Program.Get("config")).AsObject();
         Program.Check("All sections are sent", original.Count == 12, string.Join(", ", original.Select(section => section.Key)));
 
@@ -441,11 +469,15 @@ internal static class Checks
         var written = (await Program.Get("config")).AsObject();
         foreach (var (section, fields) in changed.AsObject())
         foreach (var (key, value) in fields!.AsObject())
+        {
+            if (WindowBugs.Contains($"{section}.{key}"))
+                continue;
             Program.Check(
                 $"The bot's own window keeps {section}.{key}",
                 Same(written[section]?[key], value),
                 $"The hub set {value?.ToJsonString()}, the window wrote {written[section]?[key]?.ToJsonString()}"
             );
+        }
 
         // The running bot has its own copies of these.
         Program.Check("The bot sells what's on the list", RSBot.Core.Components.ShoppingManager.SellFilter.SequenceEqual(["ITEM_TEST_SWORD"]));
@@ -627,5 +659,171 @@ internal static class Checks
         Program.Check("An item that's gone can't be used", !(bool)gone["ok"]);
         var unknown = await Act("nothing");
         Program.Check("An unknown action is refused", !(bool)unknown["ok"]);
+    }
+
+    /// <summary>Puts monsters and a party around the character and looks at the status.</summary>
+    private static async Task Around()
+    {
+        // Nobody is near and no party is there.
+        var alone = await Program.Get("status");
+        Program.Check("Nobody is nearby", alone["entities"] is JsonArray { Count: 0 }, alone["entities"]?.ToJsonString() ?? "Not sent");
+
+        const uint tiger = 10;
+        Game.ReferenceManager.CharacterData[tiger] = new RefObjChar { ID = tiger, CodeName = "MOB_TEST_TIGER", NameStrID = "Test tiger", Level = 20, MaxHealth = 100, TypeID1 = 1, TypeID2 = 2, TypeID3 = 1 };
+        var here = Game.Player.Movement.Source;
+        var spawned = (List<SpawnedEntity>)typeof(SpawnManager).GetField("_entities", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
+        SpawnedMonster Monster(uint uniqueId, MonsterRarity rarity, float away, int? health = null, uint kind = tiger)
+        {
+            var monster = new SpawnedMonster(kind) { UniqueId = uniqueId, Rarity = rarity };
+            if (health != null)
+                monster.Health = health.Value;
+            monster.Movement.Source = new Position(here.Region, here.XOffset + away * 10, here.YOffset, here.ZOffset);
+            return monster;
+        }
+        var fought = Monster(102, MonsterRarity.Giant, 10, 1500);
+        var dead = Monster(105, MonsterRarity.General, 5, 0);
+        dead.State.LifeState = LifeState.Dead;
+        Program.OnWindow(() =>
+        {
+            spawned.AddRange(
+                [
+                    Monster(101, MonsterRarity.Giant, 20),
+                    fought,
+                    Monster(103, MonsterRarity.Unique, 30, 1),
+                    Monster(104, MonsterRarity.General, 40, kind: 999),
+                    dead,
+                    Monster(106, MonsterRarity.General, 400),
+                ]
+            );
+            Game.SelectedEntity = fought;
+            Game.Party.Members =
+            [
+                new PartyMember { MemberId = 1, Name = "Tester", Level = 50, Position = here },
+                new PartyMember { MemberId = 2, Name = "Alice", Level = 60, Position = new Position(here.Region, here.XOffset, here.YOffset + 100, here.ZOffset) },
+            ];
+        });
+
+        var status = await Program.Get("status");
+        var found = status["entities"]!.AsArray().ToDictionary(entity => $"{entity!["type"]} {(long)entity["id"] % (1L << 32)}");
+        void Is(string who, string what, string expected) =>
+            Program.Check($"{what} of {who}", found.GetValueOrDefault(who)?[what]?.ToJsonString() == expected, $"Expected {expected}, got {status["entities"].ToJsonString()}");
+        Program.Check(
+            "Only what is close is sent, and the character isn't its own neighbor",
+            found.Keys.Order().SequenceEqual(["monster 101", "monster 102", "monster 103", "monster 104", "monster 105", "party 2"]),
+            string.Join(", ", found.Keys)
+        );
+        // The bot has a giant's HP as that of its plain kind until somebody touches it.
+        Is("monster 101", "health", "100");
+        Is("monster 101", "name", "\"Test tiger\"");
+        Is("monster 101", "level", "20");
+        Is("monster 101", "selected", "false");
+        // 1500 of the 2000 that a giant has here.
+        Is("monster 102", "health", "75");
+        Is("monster 102", "selected", "true");
+        Is("monster 103", "health", "1");
+        Is("monster 103", "unique", "true");
+        Is("monster 105", "health", "0");
+        Is("party 2", "name", "\"Alice\"");
+        Program.Check("The HP of an unknown monster isn't made up", found["monster 104"]!.AsObject().ContainsKey("health") && found["monster 104"]["health"] == null);
+
+        var map = status["character"]?["map"];
+        var position = status["character"]?["position"];
+        Program.Check("The game's map is named", (string)map?["tiles"] == @"minimap\{x}x{y}.ddj", map?.ToJsonString() ?? "Not sent");
+        // The way src/lib/map-tiles.ts finds the picture under a place.
+        int Tile(string axis, string origin) => (int)Math.Floor((double)position![axis] / 192) + (int)map![origin];
+        Program.Check("The character stands on the picture of its sector", Tile("x", "originX") == 168 && Tile("y", "originY") == 98, $"{map?.ToJsonString()} at {position?.ToJsonString()}");
+
+        // A dungeon without its files, like right after entering one.
+        Game.Player.Movement.Source = new Position(new Region(0x8001), 100, 100, 0);
+        var dungeon = await Program.Send("GET", "status");
+        await Task.Delay(500);
+        dungeon = await Program.Send("GET", "status");
+        Program.Check("The status arrives in an unknown dungeon", dungeon.Status == 200 && dungeon.Body["character"] != null && dungeon.Body["character"]["map"] == null, dungeon.Body.ToJsonString());
+        Game.Player.Movement.Source = here;
+    }
+
+    /// <summary>Made up game files, read the way the hub asks for them.</summary>
+    private static async Task Pictures(string output)
+    {
+        static JsonObject Names(params string[] names) => new() { ["names"] = new JsonArray(names.Select(name => (JsonNode)name).ToArray()) };
+        const string icon = @"icon\item\test_potion.ddj";
+        const string tile = @"minimap\168x98.ddj";
+
+        var data = await Program.Get("data");
+        var potion = data["containers"]?["inventory"]?["items"]?[0];
+        Program.Check("Items come with their icon", (string)potion?["icon"] == icon, potion?.ToJsonString() ?? "Not sent");
+        var skill = data["skills"]?.AsArray().FirstOrDefault(entry => (uint)entry!["id"] == Attack);
+        Program.Check("Skills come with their icon", (string)skill?["icon"] == $@"icon\skill\test_{Attack}.ddj", skill?.ToJsonString() ?? "Not sent");
+        var search = await Program.Get("items?name=POTION");
+        Program.Check("Found items come with their icon", (string)search["items"]?[0]?["icon"] == icon, search.ToJsonString());
+
+        var files = Game.MediaPk2;
+        Program.SetGame("MediaPk2", null);
+        Program.Check("Pictures have to wait for the game's files", (await Program.Send("POST", "pictures", Names(icon))).Status == 409);
+
+        var folder = Path.Combine(output, "media");
+        void Write(string name, byte[] content)
+        {
+            var path = Path.Combine(folder, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, content);
+        }
+        Write(icon, Ddj(32, 32, Color.FromArgb(128, 200, 100, 50)));
+        Write(tile, Ddj(256, 256, Color.FromArgb(255, 20, 60, 10)));
+        Write(@"icon\broken.ddj", [1, 2, 3]);
+        Write(@"server_dep\secret.ddj", Ddj(4, 4, Color.Red));
+        Write(@"icon\notes.txt", Ddj(4, 4, Color.Red));
+        Program.SetGame("MediaPk2", new LocalFileSystem(folder, true));
+
+        var reply = await Program.Send(
+            "POST",
+            "pictures",
+            Names(icon, tile, @"icon\missing.ddj", @"icon\broken.ddj", @"server_dep\secret.ddj", @"icon\..\server_dep\secret.ddj", @"icon\notes.txt")
+        );
+        Program.Check("Pictures are sent", reply.Status == 200, $"{reply.Status} {reply.Body.ToJsonString()[..Math.Min(300, reply.Body.ToJsonString().Length)]}");
+        void Looks(string name, int size, Color expected)
+        {
+            using var stream = new MemoryStream(Convert.FromBase64String((string)reply.Body[name] ?? ""));
+            using var picture = new Bitmap(stream);
+            var pixel = picture.GetPixel(size - 1, 0);
+            Program.Check($"{name} is the game's picture", picture.Width == size && picture.Height == size && pixel.ToArgb() == expected.ToArgb(), $"{picture.Width}x{picture.Height}, {pixel}");
+        }
+        Looks(icon, 32, Color.FromArgb(128, 200, 100, 50));
+        Looks(tile, 256, Color.FromArgb(255, 20, 60, 10));
+        var nothing = reply.Body.AsObject().Where(entry => entry.Value == null).Select(entry => entry.Key).ToArray();
+        Program.Check("Anything that isn't a picture is null", reply.Body.AsObject().Count == 7 && nothing.Length == 5, string.Join(", ", nothing));
+
+        var many = await Program.Send("POST", "pictures", Names(Enumerable.Range(0, 17).Select(index => $@"icon\{index}.ddj").ToArray()));
+        Program.Check("More than 16 pictures at once are refused", many.Status == 400, $"{many.Status}");
+        Program.Check("Pictures need a list of names", (await Program.Send("POST", "pictures", new JsonObject())).Status == 400);
+        Program.Check("Pictures need a token", (await Program.Send("POST", "pictures", Names(icon), token: null)).Status == 401);
+
+        File.WriteAllText(Path.Combine(output, "pictures.json"), reply.Body.ToJsonString());
+        Program.SetGame("MediaPk2", files);
+        Directory.Delete(folder, true);
+    }
+
+    /// <summary>A picture in the game's format: Joymax' own header, then an uncompressed DDS.</summary>
+    private static byte[] Ddj(int width, int height, Color color)
+    {
+        var file = new byte[20 + 128 + width * height * 4];
+        void Number(int at, int value) => BitConverter.GetBytes(value).CopyTo(file, 20 + at);
+        Encoding.ASCII.GetBytes("JMXVDDJ 1000").CopyTo(file, 0);
+        Encoding.ASCII.GetBytes("DDS ").CopyTo(file, 20);
+        Number(4, 124);
+        Number(12, height);
+        Number(16, width);
+        Number(28, 1);
+        Number(76, 32);
+        // RGB with alpha, 32 bits, and which bits are which color.
+        Number(80, 0x41);
+        Number(88, 32);
+        Number(92, 0x00FF0000);
+        Number(96, 0x0000FF00);
+        Number(100, 0x000000FF);
+        Number(104, unchecked((int)0xFF000000));
+        for (var pixel = 0; pixel < width * height; pixel++)
+            Number(128 + pixel * 4, color.ToArgb());
+        return file;
     }
 }

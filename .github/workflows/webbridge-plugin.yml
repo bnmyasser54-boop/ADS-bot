@@ -99,8 +99,11 @@ jobs:
             ref: ""
           # Nightly 2026-12-09, the first one with everything the hub can do. Those
           # since 2026-11-16 work too, but without PyPlugins and party matching.
+          # Its Training window sorts some kinds of monsters into the wrong group by
+          # itself, which OasisBot fixed in 2026-12-22.
           - bot: older
             ref: fe1e8a6514b8e1c0af682d4587774e5fcd0d84c5
+            window_bugs: training.behavior
     steps:
       - uses: actions/checkout@v7
 
@@ -164,7 +167,7 @@ jobs:
         env:
           DOTNET_ROOT_X86: ${{ github.workspace }}\dotnet-x86
         run: |
-          OasisBot/Build/RSBot.WebBridge.Tests.exe bridge-replies > checks.log 2>&1 || failed=1
+          OasisBot/Build/RSBot.WebBridge.Tests.exe bridge-replies ${{ matrix.window_bugs }} > checks.log 2>&1 || failed=1
           cat checks.log
           echo "::notice title=Plugin checks in the ${{ matrix.bot }} bot::$(tail -n 1 checks.log)"
           if [ -n "$failed" ]; then

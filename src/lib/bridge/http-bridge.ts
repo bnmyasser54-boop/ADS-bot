@@ -1,5 +1,6 @@
 import type { ItemPage } from "./data";
 import { formatConfig, formatData, formatItems, formatLogs, formatStatus, missingSections } from "./live-format";
+import { createPictures } from "./pictures";
 import { bridgeRequest } from "./transport";
 import type { BridgeClient, BridgeEvent, BridgeListener, CommandResult } from "./types";
 
@@ -34,6 +35,7 @@ const describe = (cause: unknown) =>
  *   GET   /config              BotConfig
  *   GET   /data                BotData
  *   GET   /items?name=...      ItemPage
+ *   POST  /pictures            { names } in, base64 PNG by name out
  *   PATCH /config              ConfigChange in, CommandResult out
  *   POST  /commands/{command}  CommandResult
  *   POST  /actions/{type}      the rest of the BotAction in, CommandResult out
@@ -222,6 +224,8 @@ export function createHttpBridge({ bridgeUrl, autoReconnect, instanceId = "", to
       for (const [key, value] of Object.entries(filter)) query.set(key, String(value));
       return formatItems(await call<ItemPage>(`/items?${query}`, "GET"));
     },
+
+    pictures: createPictures(`${base} ${instanceId}`, (names) => call("/pictures", "POST", { names })),
 
     subscribe(listener) {
       listeners.add(listener);

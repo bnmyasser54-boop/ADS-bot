@@ -177,6 +177,7 @@ export function useBridge({ bridgeUrl, autoReconnect, instanceId, token }: Bridg
     updateConfig,
     act: client.act,
     searchItems: client.searchItems,
+    pictures: client.pictures,
     clearLogs,
     restoreLogs,
     connect: client.connect,

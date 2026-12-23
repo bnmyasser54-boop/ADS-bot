@@ -1,5 +1,19 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronUp, Ellipsis, GripVertical, Plus, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Ellipsis,
+  Flame,
+  GripVertical,
+  HeartPulse,
+  Plus,
+  ShieldPlus,
+  Swords,
+  Wind,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { Reorder, useDragControls } from "motion/react";
 
 import {
@@ -13,6 +27,7 @@ import {
   Stack,
   ToggleRow,
 } from "@/components/fields";
+import { GameIcon } from "@/components/GameIcon";
 import { Segmented } from "@/components/Segmented";
 import {
   DropdownMenu,
@@ -62,6 +77,14 @@ export const SkillsMenu = memo(function SkillsMenu() {
 
 /* ----------------------------------------------------------------- library */
 
+const KIND_ICONS: Record<Skill["kind"], LucideIcon> = {
+  attack: Swords,
+  buff: ShieldPlus,
+  imbue: Flame,
+  resurrection: HeartPulse,
+  teleport: Wind,
+};
+
 const isAttack = ({ kind }: Skill) => kind === "attack" || kind === "imbue";
 
 function Library({ type }: { type: MonsterType }) {
@@ -97,9 +120,10 @@ const ActiveBuffs = memo(function ActiveBuffs({ active }: { active: BotData["act
   if (!active.length) return <EmptyNote className="mt-1">No buffs are active.</EmptyNote>;
   return (
     <ul>
-      {active.map(({ id, name }) => (
-        <li key={id} className="flex h-9 items-center">
-          {name}
+      {active.map(({ id, name, icon }) => (
+        <li key={id} className="flex min-h-10 items-center gap-3">
+          <GameIcon icon={icon} fallback={ShieldPlus} />
+          <span className="min-w-0 truncate">{name}</span>
         </li>
       ))}
     </ul>
@@ -209,8 +233,13 @@ const SkillList = memo(function SkillList({
               return (
                 <li
                   key={skill.id}
-                  className="-mx-2 flex min-h-8 items-center gap-1 rounded-md pr-1 pl-2 transition-colors hover:bg-muted"
+                  className="-mx-2 flex min-h-10 items-center gap-1 rounded-md pr-1 pl-2 transition-colors hover:bg-muted"
                 >
+                  <GameIcon
+                    icon={skill.icon}
+                    fallback={KIND_ICONS[skill.kind]}
+                    className={cn("mr-2", skill.outdated && "opacity-55")}
+                  />
                   <span
                     className={cn(
                       "min-w-0 flex-1 truncate",
@@ -428,7 +457,7 @@ function OrderedSkill({ id, skill, position, last, onMove, onRemove, onDrop }: O
       dragControls={controls}
       onDragEnd={onDrop}
       whileDrag={{ scale: 1.015, zIndex: 1 }}
-      className="relative flex h-9 items-center gap-2 rounded-md border bg-popover pr-1"
+      className="relative flex h-10 items-center gap-2 rounded-md border bg-popover pr-1"
     >
       <span
         aria-hidden="true"
@@ -438,6 +467,7 @@ function OrderedSkill({ id, skill, position, last, onMove, onRemove, onDrop }: O
         <GripVertical className="size-4" />
       </span>
       <span className="w-4 text-[13px] text-muted-foreground tabular-nums">{position + 1}</span>
+      <GameIcon icon={skill?.icon} fallback={KIND_ICONS[skill?.kind ?? "attack"]} className="mr-1" />
       <span className="min-w-0 flex-1 truncate">{name}</span>
       {skill && (
         <span className="text-[13px] whitespace-nowrap text-muted-foreground tabular-nums">
