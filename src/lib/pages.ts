@@ -17,6 +17,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import type { BotConfig } from "@/lib/bridge/config";
+
 export const VIEWS = [
   "dashboard",
   "actions",
@@ -77,3 +79,18 @@ export const findPage = (view: View) => PAGES.find((page) => page.view === view)
 /** The bot keeps these for the whole program. The rest belong to a character. */
 const WITHOUT_CHARACTER: View[] = ["general", "log", "plugins"];
 export const needsCharacter = (view: View) => !WITHOUT_CHARACTER.includes(view);
+
+const SETTINGS: Partial<Record<View, (keyof BotConfig)[]>> = {
+  general: ["general", "alarms"],
+  training: ["training"],
+  skills: ["skills"],
+  protection: ["protection"],
+  party: ["party"],
+  inventory: ["inventory"],
+  items: ["shopping", "pickup"],
+  map: ["map"],
+  statistics: ["statistics"],
+};
+
+/** The parts of the bot's settings a page edits. */
+export const settingsOf = (view: View): (keyof BotConfig)[] => SETTINGS[view] ?? [];

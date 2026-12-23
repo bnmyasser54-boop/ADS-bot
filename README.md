@@ -52,7 +52,6 @@ OasisBot-Hub.exe  ──HTTP, 127.0.0.1:7710-7799──►  RSBot.WebBridge.dll 
 | الشكل والصفحات | `src/components`، وصفحات الإعدادات في `src/components/menus` |
 | الأكونتات والبورتات | `src/hooks/use-accounts.ts` |
 | الكلام مع البلجن | `src/lib/bridge/http-bridge.ts` |
-| بيانات الـ Demo | `src/lib/bridge/mock-data.ts` و`mock-bridge.ts` |
 | تشغيل البوت من الـ exe | `src-tauri/src/lib.rs` |
 | اسم البرنامج والنافذة والـ installer | `src-tauri/tauri.conf.json` |
 | أوامر البوت (start, stop, area...) | `bridge-plugin/RSBot.WebBridge/Services/BotCommandService.cs` |
@@ -67,7 +66,7 @@ OasisBot-Hub.exe  ──HTTP, 127.0.0.1:7710-7799──►  RSBot.WebBridge.dll 
 
 ```bash
 npm ci
-npm run dev           # المتصفح، ببيانات Demo
+npm run dev           # المتصفح، ومحتاج بوت شغال عشان يتصل بيه
 npm run tauri dev     # برنامج الويندوز
 npm run typecheck
 ```

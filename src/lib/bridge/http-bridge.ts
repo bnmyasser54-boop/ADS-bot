@@ -1,12 +1,11 @@
-import type { BotConfig } from "./config";
 import type { ItemPage } from "./data";
-import { formatConfig, formatData, formatItems, formatLogs, formatStatus } from "./live-format";
+import { formatConfig, formatData, formatItems, formatLogs, formatStatus, missingSections } from "./live-format";
 import { bridgeRequest } from "./transport";
 import type { BridgeClient, BridgeEvent, BridgeListener, CommandResult } from "./types";
 
-interface HttpBridgeOptions {
+export interface HttpBridgeOptions {
   /** Base address, e.g. http://127.0.0.1:7710 */
-  url: string;
+  bridgeUrl: string;
   autoReconnect: boolean;
   /** The account's bridge credentials, handed to the bot when the hub opens it. */
   instanceId?: string;
@@ -14,11 +13,16 @@ interface HttpBridgeOptions {
 }
 
 const REQUEST_TIMEOUT_MS = 3_500;
-const COMMAND_TIMEOUT_MS = 12_000;
+const COMMAND_TIMEOUT_MS = 15_000;
+/** The file window stays open for as long as the user needs. */
+const BROWSE_TIMEOUT_MS = 600_000;
 const STATUS_EVERY_MS = 1_000;
+/** In status rounds. The bot's own windows can change its settings too. */
+const LOGS_EVERY = 2;
+const DATA_EVERY = 3;
+const CONFIG_EVERY = 10;
 const MAX_RETRY_DELAY_MS = 15_000;
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const describe = (cause: unknown) =>
   cause instanceof Error ? cause.message : typeof cause === "string" ? cause : "The bridge didn't answer";
 
@@ -28,24 +32,39 @@ const describe = (cause: unknown) =>
  *   GET   /status              HubStatus
  *   GET   /logs?limit=200      LogEntry[]
  *   GET   /config              BotConfig
- *   GET   /data                BotData (partial; completed by live-format.ts)
+ *   GET   /data                BotData
  *   GET   /items?name=...      ItemPage
  *   PATCH /config              ConfigChange in, CommandResult out
  *   POST  /commands/{command}  CommandResult
  *   POST  /actions/{type}      the rest of the BotAction in, CommandResult out
  *
- * The plugin authenticates every call except /health with a bearer token and an
- * instance id. Its WebSocket needs a short-lived ticket, so this client polls
- * instead: status once a second, logs every other second, data every fourth.
+ * Every call except /health needs the account's bearer token and instance id.
+ * The hub polls: status every second, the rest every few rounds and right after
+ * something it did itself.
  */
-export function createHttpBridge({ url, autoReconnect, instanceId = "", token = "" }: HttpBridgeOptions): BridgeClient {
-  const base = url.replace(/\/+$/, "");
+export function createHttpBridge({ bridgeUrl, autoReconnect, instanceId = "", token = "" }: HttpBridgeOptions): BridgeClient {
+  const base = bridgeUrl.replace(/\/+$/, "");
   const listeners = new Set<BridgeListener>();
   let generation = 0;
+  let wake: (() => void) | null = null;
+  /** Counts setting changes and actions, so a reply that predates one is dropped. */
+  let writes = 0;
+  let stale = false;
 
   const emit = (event: BridgeEvent) => listeners.forEach((listener) => listener(event));
 
-  async function call<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const wait = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        wake = null;
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      wake = done;
+    });
+
+  async function call<T>(path: string, method = "GET", body?: unknown, timeoutMs?: number): Promise<T> {
     const reply = await bridgeRequest({
       url: base,
       instanceId,
@@ -53,7 +72,7 @@ export function createHttpBridge({ url, autoReconnect, instanceId = "", token = 
       method,
       path,
       body: body === undefined ? undefined : JSON.stringify(body),
-      timeoutMs: method === "GET" ? REQUEST_TIMEOUT_MS : COMMAND_TIMEOUT_MS,
+      timeoutMs: timeoutMs ?? (method === "GET" ? REQUEST_TIMEOUT_MS : COMMAND_TIMEOUT_MS),
     });
 
     let payload: any = null;
@@ -83,71 +102,85 @@ export function createHttpBridge({ url, autoReconnect, instanceId = "", token = 
     return payload as T;
   }
 
-  async function attempt<T>(work: () => Promise<T>, fallback: T): Promise<T> {
+  /** Null when the bridge has no answer to this one. The next round tries again. */
+  async function attempt(path: string): Promise<unknown> {
     try {
-      return await work();
+      return await call<unknown>(path);
     } catch {
-      return fallback;
+      return null;
     }
   }
 
-  async function send(path: string, method: string, body?: unknown): Promise<CommandResult> {
+  /** Something the bot was asked to do. Its settings and data are read again after. */
+  async function send(path: string, method: string, body?: unknown, timeoutMs?: number): Promise<CommandResult> {
+    writes += 1;
+    let result: CommandResult;
     try {
-      const result = await call<CommandResult>(path, method, body);
-      if (!result || typeof result !== "object") return { ok: false, message: "The bridge sent an empty answer" };
-      return result;
+      result = await call<CommandResult>(path, method, body, timeoutMs);
+      if (!result || typeof result !== "object") result = { ok: false, message: "The bridge sent an empty answer" };
     } catch (cause) {
-      return { ok: false, message: describe(cause) };
+      result = { ok: false, message: describe(cause) };
     }
+    writes += 1;
+    stale = true;
+    wake?.();
+    return result;
   }
 
-  /** One connection: first fill the menus, then keep status/logs/data fresh. */
+  /** One connection: first fill the menus, then keep them fresh. */
   async function session(id: number) {
     let first = true;
     let attempts = 0;
-    let ticks = 0;
+    let round = 0;
+    let character: string | null = null;
+    let sentConfig = "";
+
+    const readConfig = async (changed: boolean) => {
+      const before = writes;
+      const raw = await attempt("/config");
+      if (id !== generation) return;
+      if (before !== writes) {
+        stale = true;
+        return;
+      }
+      const config = formatConfig(raw);
+      if (!config) return;
+      const text = JSON.stringify(raw);
+      if (!changed && text === sentConfig) return;
+      sentConfig = text;
+      emit({ type: "config", config, missing: missingSections(raw) });
+    };
+    const readData = async () => {
+      const data = formatData(await attempt("/data"));
+      if (data && id === generation) emit({ type: "data", data });
+    };
+    const readLogs = async () => {
+      const raw = await attempt("/logs?limit=200");
+      if (raw !== null && id === generation) emit({ type: "log", entries: formatLogs(raw) });
+    };
 
     while (id === generation) {
       try {
-        const status = formatStatus(await call("status"));
+        const status = formatStatus(await call("/status"));
         if (id !== generation) return;
+        emit({ type: "status", status });
+
+        const changed = first || stale || status.character?.name !== character;
+        stale = false;
+        character = status.character?.name ?? null;
+
+        await Promise.all([
+          round % LOGS_EVERY === 0 && readLogs(),
+          (changed || round % DATA_EVERY === 0) && readData(),
+          (changed || round % CONFIG_EVERY === 0) && readConfig(changed),
+        ]);
+        if (id !== generation) return;
+        round += 1;
 
         if (first) {
-          const [rawLogs, rawConfig, rawData] = await Promise.all([
-            attempt(() => call("logs?limit=200"), null),
-            attempt(() => call("config"), null),
-            attempt(() => call("data"), null),
-          ]);
-          if (id !== generation) return;
-
-          emit({ type: "status", status });
-          emit({ type: "log", entries: formatLogs(rawLogs ?? []) });
-          const config = formatConfig(rawConfig);
-          if (config) emit({ type: "config", config: config as BotConfig });
-          const data = formatData(rawData, status);
-          if (data) emit({ type: "data", data });
           emit({ type: "connection", state: "connected" });
-
           first = false;
-          ticks = 0;
           attempts = 0;
-        } else {
-          emit({ type: "status", status });
-
-          if (ticks % 2 === 0) {
-            const rawLogs = await attempt(() => call("logs?limit=200"), null);
-            if (id !== generation) return;
-            if (rawLogs !== null) emit({ type: "log", entries: formatLogs(rawLogs) });
-          }
-          if (ticks % 4 === 0) {
-            const rawData = await attempt(() => call("data"), null);
-            if (id !== generation) return;
-            if (rawData !== null) {
-              const data = formatData(rawData, status);
-              if (data) emit({ type: "data", data });
-            }
-          }
-          ticks += 1;
         }
       } catch (cause) {
         if (id !== generation) return;
@@ -155,31 +188,35 @@ export function createHttpBridge({ url, autoReconnect, instanceId = "", token = 
         if (!autoReconnect) return;
 
         // Stay quietly disconnected while retrying, so the header doesn't flicker.
-        attempts = Math.min(attempts + 1, 4);
+        attempts = Math.min(attempts + 1, 5);
         first = true;
+        round = 0;
         await wait(Math.min(1_000 * 2 ** (attempts - 1), MAX_RETRY_DELAY_MS));
         continue;
       }
 
-      await wait(STATUS_EVERY_MS);
+      if (!stale) await wait(STATUS_EVERY_MS);
     }
   }
 
   return {
     connect() {
       generation += 1;
+      wake?.();
       emit({ type: "connection", state: "connecting" });
       void session(generation);
     },
 
     disconnect() {
       generation += 1;
+      wake?.();
       emit({ type: "connection", state: "disconnected" });
     },
 
     execute: (command) => send(`/commands/${command}`, "POST"),
     updateConfig: (change) => send("/config", "PATCH", change),
-    act: ({ type, ...details }) => send(`/actions/${type}`, "POST", details),
+    act: ({ type, ...details }) =>
+      send(`/actions/${type}`, "POST", details, type === "browse" ? BROWSE_TIMEOUT_MS : undefined),
     async searchItems(filter) {
       const query = new URLSearchParams();
       for (const [key, value] of Object.entries(filter)) query.set(key, String(value));

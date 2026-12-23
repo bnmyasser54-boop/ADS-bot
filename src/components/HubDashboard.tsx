@@ -17,7 +17,6 @@ interface HubDashboardProps {
   status: HubStatus | null;
   logs: LogEntry[];
   pending: BotCommand[];
-  isDemo: boolean;
   animateMap: boolean;
   onRun: (command: BotCommand) => void;
   onConnect: () => void;
@@ -31,7 +30,6 @@ export function HubDashboard({
   status,
   logs,
   pending,
-  isDemo,
   animateMap,
   onRun,
   onConnect,
@@ -78,7 +76,6 @@ export function HubDashboard({
         <StatusCards
           connection={connection}
           status={status}
-          isDemo={isDemo}
           onManageConnection={onManageConnection}
         />
         <RecentActivity logs={logs} onOpenLogs={onOpenLogs} className="min-h-0 flex-1" />

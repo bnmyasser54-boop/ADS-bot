@@ -1,14 +1,17 @@
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import type { BotConfig } from "@/lib/bridge/config";
 import type { ConnectionState } from "@/lib/bridge/types";
-import { needsCharacter, type View } from "@/lib/pages";
+import { needsCharacter, settingsOf, type View } from "@/lib/pages";
 import { cn } from "@/lib/utils";
 
 interface MenuFrameProps {
   view: View;
   connection: ConnectionState;
   inGame: boolean;
+  /** Settings sections the bridge left out. */
+  missing: (keyof BotConfig)[];
   onConnect: () => void;
   /** Null when the bridge hasn't sent any settings. */
   children: ReactNode;
@@ -18,17 +21,24 @@ interface MenuFrameProps {
 const FILLS: View[] = ["chat", "map", "plugins"];
 
 /** Wraps every bot menu. Says why it's locked, and locks it. */
-export function MenuFrame({ view, connection, inGame, onConnect, children }: MenuFrameProps) {
+export function MenuFrame({ view, connection, inGame, missing, onConnect, children }: MenuFrameProps) {
   const offline = connection !== "connected";
   const fills = FILLS.includes(view);
+
+  const incomplete = settingsOf(view).some((section) => missing.includes(section));
 
   let notice: string | null = null;
   if (connection === "connecting") notice = "Connecting to the bridge…";
   else if (offline) notice = "Disconnected. Nothing here reaches the bot until the bridge is back.";
-  else if (!children) notice = "This bridge doesn't send the bot's settings yet.";
+  else if (!children) notice = "The bot hasn't sent its settings. Its Log page may say why.";
   else if (needsCharacter(view) && !inGame) {
     notice = "No character is in game. The bot keeps this menu per character, so log one in to use it.";
+  } else if (incomplete) {
+    notice =
+      "The bot didn't send this page's settings, so it's hidden instead of guessed. Check that RSBot.WebBridge.dll is as new as this hub.";
   }
+  // Without the real settings there is nothing true to show here.
+  const shown = !incomplete && !(needsCharacter(view) && !inGame);
 
   return (
     <div className={cn("flex flex-col gap-3 lg:gap-4", fills && "@min-[43rem]/main:h-full")}>
@@ -42,7 +52,7 @@ export function MenuFrame({ view, connection, inGame, onConnect, children }: Men
           )}
         </div>
       )}
-      {children && (
+      {children && shown && (
         <fieldset
           disabled={notice !== null}
           className={cn(

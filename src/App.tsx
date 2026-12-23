@@ -74,7 +74,7 @@ export default function App() {
   // Background bots: just enough to paint each tab's dot correctly.
   useEffect(() => {
     let cancelled = false;
-    const watched = accounts.filter((account) => account.id !== activeId && account.source === "live");
+    const watched = accounts.filter((account) => account.id !== activeId);
     if (!watched.length) return;
 
     const probe = async (account: Account): Promise<readonly [string, AccountSignal]> => {
@@ -119,10 +119,7 @@ export default function App() {
     tabSignals[account.id] =
       account.id === activeId && activeSignal
         ? activeSignal
-        : (signals[account.id] ?? {
-            connection: account.source === "demo" ? "connected" : "disconnected",
-            running: false,
-          });
+        : (signals[account.id] ?? { connection: "disconnected", running: false });
   }
 
   const editing = dialog?.mode === "edit" ? (accounts.find((account) => account.id === dialog.accountId) ?? null) : null;
@@ -192,7 +189,7 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
   const [launching, setLaunching] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
 
-  const { connection, error, status, config, data, logs, pending, lastRuns, demo } = bridge;
+  const { connection, error, status, config, data, logs, pending, lastRuns } = bridge;
   const { run, updateConfig, act: sendAction, searchItems, connect: connectBridge } = bridge;
   const confirmStop = account.confirmStop;
   const successToasts = account.successToasts;
@@ -312,7 +309,7 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
               savedAt={bridge.savedAt}
               onRun={handleRun}
               onManageConnection={manageConnection}
-              onLaunch={isTauri() && account.source === "live" && !connected ? () => void launchBot() : undefined}
+              onLaunch={isTauri() && !connected ? () => void launchBot() : undefined}
               launching={launching}
             />
 
@@ -341,7 +338,6 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
                       status={status}
                       logs={logs}
                       pending={pending}
-                      isDemo={account.source === "demo"}
                       animateMap={account.animateMap}
                       onRun={handleRun}
                       onConnect={connectBridge}
@@ -363,6 +359,7 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
                       view={view}
                       connection={connection}
                       inGame={status?.character != null}
+                      missing={bridge.missing}
                       onConnect={connectBridge}
                     >
                       {bot && data && status && (
@@ -389,9 +386,6 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
                     <SettingsView
                       settings={account}
                       onChange={onUpdate}
-                      connection={connection}
-                      status={status}
-                      demo={demo}
                       onManageConnection={manageConnection}
                     />
                   )}

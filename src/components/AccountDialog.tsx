@@ -1,7 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { FlaskConical, KeyRound, Plug } from "lucide-react";
+import { KeyRound } from "lucide-react";
 
-import { Segmented } from "@/components/Segmented";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -30,7 +29,6 @@ interface AccountDialogProps {
 export function AccountDialog({ open, onOpenChange, mode, account, accounts, onSave }: AccountDialogProps) {
   const [base] = useState<Account>(() => account ?? freshAccount(accounts));
   const [name, setName] = useState(base.name);
-  const [source, setSource] = useState<"live" | "demo">(base.source);
   const [botPath, setBotPath] = useState(base.botPath);
   const [botArgs, setBotArgs] = useState(base.botArgs);
   const [port, setPort] = useState(String(portOf(base.bridgeUrl) ?? ""));
@@ -45,29 +43,24 @@ export function AccountDialog({ open, onOpenChange, mode, account, accounts, onS
       return;
     }
 
-    let bridgeUrl = base.bridgeUrl;
-    if (source === "live") {
-      const wanted = Number(port);
-      if (!Number.isInteger(wanted) || wanted < 1 || wanted > 65535) {
-        setProblem("The bridge port must be a whole number between 1 and 65535.");
-        return;
-      }
-      const taken = accounts.some((other) => other.id !== base.id && portOf(other.bridgeUrl) === wanted);
-      if (taken) {
-        setProblem(`Another account already uses port ${wanted}. Each bot needs its own bridge port.`);
-        return;
-      }
-      bridgeUrl = withPort(base.bridgeUrl, wanted);
+    const wanted = Number(port);
+    if (!Number.isInteger(wanted) || wanted < 1 || wanted > 65535) {
+      setProblem("The bridge port must be a whole number between 1 and 65535.");
+      return;
+    }
+    const taken = accounts.some((other) => other.id !== base.id && portOf(other.bridgeUrl) === wanted);
+    if (taken) {
+      setProblem(`Another account already uses port ${wanted}. Each bot needs its own bridge port.`);
+      return;
     }
 
     onSave(
       {
         ...base,
         name: cleanName,
-        source,
         botPath: botPath.trim(),
         botArgs: botArgs.trim(),
-        bridgeUrl,
+        bridgeUrl: withPort(base.bridgeUrl, wanted),
         token: token.trim(),
       },
       mode === "add",
@@ -100,108 +93,81 @@ export function AccountDialog({ open, onOpenChange, mode, account, accounts, onS
             />
           </Field>
 
-          <div className="grid gap-2">
-            <span className="text-sm font-medium">Where its state comes from</span>
-            <Segmented
-              label="Data source"
-              value={source}
-              options={[
-                { value: "live", label: "Bot bridge", icon: Plug },
-                { value: "demo", label: "Demo data", icon: FlaskConical },
-              ]}
-              onChange={(next) => {
-                setSource(next);
-                setProblem(null);
-              }}
-              className="w-full"
+          <Field
+            id="account-bot"
+            label="Bot program"
+            hint={
+              <>
+                The bot&apos;s <span className="font-mono">.exe</span>, for example{" "}
+                <span className="font-mono">C:\OasisBot\OasisBot.exe</span>. It must have the WebBridge plugin in its{" "}
+                <span className="font-mono">Data/Plugins</span>. Without the path you can still connect to a bot you
+                opened yourself.
+              </>
+            }
+          >
+            <Input
+              id="account-bot"
+              value={botPath}
+              spellCheck={false}
+              placeholder="C:\OasisBot\OasisBot.exe"
+              onChange={(event) => setBotPath(event.target.value)}
             />
+          </Field>
+
+          <Field
+            id="account-args"
+            label="Program arguments (optional)"
+            hint="Extra arguments the bot should start with, exactly as you would type them after the exe."
+          >
+            <Input
+              id="account-args"
+              value={botArgs}
+              spellCheck={false}
+              placeholder="--profile Kervan"
+              onChange={(event) => setBotArgs(event.target.value)}
+            />
+          </Field>
+
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Field
+              id="account-port"
+              label="Bridge port"
+              hint="The hub talks to this bot on 127.0.0.1 at this port. Each account needs its own."
+            >
+              <Input
+                id="account-port"
+                value={port}
+                inputMode="numeric"
+                spellCheck={false}
+                onChange={(event) => {
+                  setPort(event.target.value);
+                  setProblem(null);
+                }}
+              />
+            </Field>
+
+            <Field
+              id="account-instance"
+              label="Instance ID"
+              hint="Generated for this account. The bot's bridge identifies itself with it."
+            >
+              <Input id="account-instance" value={base.instanceId} readOnly className="font-mono text-[12px]" />
+            </Field>
           </div>
 
-          {source === "live" ? (
-            <>
-              <Field
-                id="account-bot"
-                label="Bot program"
-                hint={
-                  <>
-                    The bot&apos;s <span className="font-mono">.exe</span>, for example{" "}
-                    <span className="font-mono">C:\OasisBot\OasisBot.exe</span>. It must have the WebBridge plugin in its{" "}
-                    <span className="font-mono">Data/Plugins</span>. Without the path you can still connect to a bot you
-                    opened yourself.
-                  </>
-                }
-              >
-                <Input
-                  id="account-bot"
-                  value={botPath}
-                  spellCheck={false}
-                  placeholder="C:\OasisBot\OasisBot.exe"
-                  onChange={(event) => setBotPath(event.target.value)}
-                />
-              </Field>
-
-              <Field
-                id="account-args"
-                label="Program arguments (optional)"
-                hint="Extra arguments the bot should start with, exactly as you would type them after the exe."
-              >
-                <Input
-                  id="account-args"
-                  value={botArgs}
-                  spellCheck={false}
-                  placeholder="--profile Kervan"
-                  onChange={(event) => setBotArgs(event.target.value)}
-                />
-              </Field>
-
-              <div className="grid gap-5 sm:grid-cols-2">
-                <Field
-                  id="account-port"
-                  label="Bridge port"
-                  hint="The hub talks to this bot on 127.0.0.1 at this port. Each account needs its own."
-                >
-                  <Input
-                    id="account-port"
-                    value={port}
-                    inputMode="numeric"
-                    spellCheck={false}
-                    onChange={(event) => {
-                      setPort(event.target.value);
-                      setProblem(null);
-                    }}
-                  />
-                </Field>
-
-                <Field
-                  id="account-instance"
-                  label="Instance ID"
-                  hint="Generated for this account. The bot's bridge identifies itself with it."
-                >
-                  <Input id="account-instance" value={base.instanceId} readOnly className="font-mono text-[12px]" />
-                </Field>
-              </div>
-
-              <Field
-                id="account-token"
-                label="Bridge token"
-                hint="Kept in this hub and handed to the bot when the hub opens it. If you attach to a bot you started yourself, use that bot's own token instead."
-              >
-                <div className="flex gap-2">
-                  <Input id="account-token" value={token} readOnly className="min-w-0 font-mono text-[12px]" />
-                  <Button type="button" variant="outline" size="sm" onClick={() => setToken(generateToken())}>
-                    <KeyRound />
-                    New token
-                  </Button>
-                </div>
-              </Field>
-            </>
-          ) : (
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              A simulated bot that lives inside the hub. Every button works, and nothing reaches OasisBot. Switch this
-              account to <span className="font-medium text-foreground">Bot bridge</span> when you want it to control a
-              real bot.
-            </p>
-          )}
+          <Field
+            id="account-token"
+            label="Bridge token"
+            hint="Kept in this hub and handed to the bot when the hub opens it. If you attach to a bot you started yourself, use that bot's own token instead."
+          >
+            <div className="flex gap-2">
+              <Input id="account-token" value={token} readOnly className="min-w-0 font-mono text-[12px]" />
+              <Button type="button" variant="outline" size="sm" onClick={() => setToken(generateToken())}>
+                <KeyRound />
+                New token
+              </Button>
+            </div>
+          </Field>
 
           {problem && (
             <p role="alert" className="text-[13px] text-destructive-text">

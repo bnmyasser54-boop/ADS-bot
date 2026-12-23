@@ -21,15 +21,13 @@ interface AccountTabsProps {
   onRemove: () => void;
 }
 
-function describe(signal: AccountSignal, source: Account["source"]) {
-  if (source === "demo") return "Simulated bot (demo data)";
+function describe(signal: AccountSignal) {
   if (signal.connection === "connecting") return "Connecting";
   if (signal.connection !== "connected") return "Offline";
   return signal.running ? "Bot running" : "Connected, bot stopped";
 }
 
-function tone(signal: AccountSignal, source: Account["source"]): DotTone {
-  if (source === "demo") return "waiting";
+function tone(signal: AccountSignal): DotTone {
   if (signal.connection !== "connected") return signal.connection === "connecting" ? "waiting" : "off";
   return signal.running ? "live" : "waiting";
 }
@@ -54,7 +52,7 @@ export function AccountTabs({ accounts, activeId, signals, onSelect, onAdd, onEd
             type="button"
             role="tab"
             aria-selected={active}
-            title={`${account.name} · ${describe(signal, account.source)}`}
+            title={`${account.name} · ${describe(signal)}`}
             onClick={() => onSelect(account.id)}
             className={cn(
               "flex h-9 max-w-64 min-w-0 shrink-0 items-center gap-2 rounded-t-lg border border-b-0 px-3 text-[13px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
@@ -63,13 +61,8 @@ export function AccountTabs({ accounts, activeId, signals, onSelect, onAdd, onEd
                 : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >
-            <StatusDot tone={tone(signal, account.source)} className={account.source === "demo" ? "opacity-60" : undefined} />
+            <StatusDot tone={tone(signal)} />
             <span className="truncate">{account.name}</span>
-            {account.source === "demo" && (
-              <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] tracking-wide text-muted-foreground uppercase">
-                Demo
-              </span>
-            )}
           </button>
         );
       })}

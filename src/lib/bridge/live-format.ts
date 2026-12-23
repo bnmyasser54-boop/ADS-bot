@@ -1,10 +1,9 @@
 /**
  * Turns what the bot's WebBridge plugin sends into the shapes the hub renders.
  *
- * The plugin is deliberately honest: it leaves out anything it cannot read. The
- * hub's menus were written against a complete model, so missing topics are
- * filled with empty lists (never sample data) and each value the plugin does
- * send is kept as it is.
+ * The plugin leaves out anything it cannot read. The menus need a complete
+ * shape, so gaps are filled from empty.ts, and settings that were filled in are
+ * reported by `missingSections` so their page stays locked.
  */
 import { STORES, type BotConfig, type Store } from "./config";
 import {
@@ -16,14 +15,13 @@ import {
   type Product,
   type Vitals,
 } from "./data";
-import { createConfig, createData } from "./mock-data";
+import { emptyConfig, emptyData } from "./empty";
 import {
   BOT_BASES,
   LOG_LEVELS,
   type HubStatus,
   type LogEntry,
   type LogLevel,
-  type Position,
 } from "./types";
 
 type Json = Record<string, any>;
@@ -101,52 +99,53 @@ export function formatLogs(raw: unknown): LogEntry[] {
     .sort((left, right) => left.time - right.time);
 }
 
-/** .NET serialises TimeSpan as "hh:mm:ss"; the hub edits those as minutes. */
-function durationToMinutes(value: string): number | null {
-  const match = /^(\d+):(\d{2}):(\d{2})(?:\.\d+)?$/.exec(value.trim());
-  if (!match) return null;
-  return Number(match[1]) * 60 + Number(match[2]) + Number(match[3]) / 60;
+/** Whether `live` has every key `shape` has. Lists can hold anything. */
+function covers(shape: unknown, live: unknown): boolean {
+  if (Array.isArray(shape)) return Array.isArray(live);
+  if (isRecord(shape)) {
+    return isRecord(live) && Object.keys(shape).every((key) => key in live && covers(shape[key], live[key]));
+  }
+  // "No active area" is a real answer, so null counts. Leaving a key out doesn't.
+  return live !== undefined;
+}
+
+/** The sections the bot left out, in full or in part. */
+export function missingSections(raw: unknown): (keyof BotConfig)[] {
+  const live = isRecord(raw) ? raw : {};
+  return (Object.entries(emptyConfig()) as [keyof BotConfig, unknown][])
+    .filter(([section, shape]) => !covers(shape, live[section]))
+    .map(([section]) => section);
 }
 
 export function formatConfig(raw: unknown): BotConfig | null {
   if (!isRecord(raw)) return null;
-  const config = merge(createConfig(), raw) as BotConfig;
-  const general = config.general as unknown as Json;
-  for (const key of ["loginDelay", "waitAfterDc", "queueLeft"]) {
-    const value = general[key];
-    if (typeof value === "string") {
-      const minutes = durationToMinutes(value);
-      if (minutes !== null) general[key] = Math.round(minutes * 100) / 100;
-    }
-  }
-  return config;
+  return merge(emptyConfig(), raw);
 }
 
+const VITALS = [
+  "hp",
+  "maxHp",
+  "mp",
+  "maxMp",
+  "exp",
+  "strength",
+  "intelligence",
+  "statPoints",
+  "skillPoints",
+  "gold",
+] as const satisfies readonly (keyof Vitals)[];
+
+/** All or nothing: a gap would otherwise read as a real zero. */
 function formatVitals(raw: unknown): Vitals | null {
   if (!isRecord(raw)) return null;
-  const known = Object.keys(raw).filter((key) => raw[key] !== null && raw[key] !== undefined);
-  if (!known.length) return null;
-  return {
-    hp: num(raw.hp),
-    maxHp: num(raw.maxHp),
-    mp: num(raw.mp),
-    maxMp: num(raw.maxMp),
-    exp: num(raw.exp),
-    strength: num(raw.strength),
-    intelligence: num(raw.intelligence),
-    statPoints: num(raw.statPoints),
-    skillPoints: num(raw.skillPoints),
-    gold: num(raw.gold),
-  };
+  const entries = VITALS.map((key) => [key, num(raw[key], NaN)] as const);
+  return entries.every(([, value]) => Number.isFinite(value)) ? (Object.fromEntries(entries) as unknown as Vitals) : null;
 }
 
-export function formatData(raw: unknown, status: HubStatus | null): BotData | null {
+export function formatData(raw: unknown): BotData | null {
   if (!isRecord(raw)) return null;
 
-  const at: Position = status?.character?.position ?? { x: 0, y: 0 };
-  // `createData` supplies the empty skeleton; every topic is then replaced by
-  // whatever the plugin sent, so no sample character or item ever leaks in.
-  const skeleton = createData(Date.now(), at);
+  const empty = emptyData();
   const live = raw;
 
   const containers = Object.fromEntries(
@@ -160,11 +159,9 @@ export function formatData(raw: unknown, status: HubStatus | null): BotData | nu
     STORES.map((store: Store) => [store, list(isRecord(live.shops) ? live.shops[store] : null) as Product[]]),
   ) as Record<Store, Product[]>;
 
-  const statistics = isRecord(live.statistics) ? live.statistics : {};
-  const client = merge(skeleton.client, isRecord(live.client) ? live.client : {});
 
   return {
-    client,
+    client: merge(empty.client, live.client),
     vitals: formatVitals(live.vitals),
     accounts: list(live.accounts),
     queue: isRecord(live.queue) ? (live.queue as BotData["queue"]) : null,
@@ -174,7 +171,7 @@ export function formatData(raw: unknown, status: HubStatus | null): BotData | nu
       .map((buff) => (typeof buff === "number" ? buff : num(isRecord(buff) ? buff.id : 0, NaN)))
       .filter((id) => Number.isFinite(id)),
     party: isRecord(live.party) ? (live.party as BotData["party"]) : null,
-    partyMatching: merge(skeleton.partyMatching, isRecord(live.partyMatching) ? live.partyMatching : {}),
+    partyMatching: merge(empty.partyMatching, live.partyMatching),
     partyBuffs: list(live.partyBuffs),
     containers,
     reversePlaces: list(live.reversePlaces),
@@ -182,10 +179,7 @@ export function formatData(raw: unknown, status: HubStatus | null): BotData | nu
     entities: list(live.entities),
     walkScript: list(live.walkScript),
     navMesh: isRecord(live.navMesh) ? (live.navMesh as BotData["navMesh"]) : null,
-    statistics: {
-      values: isRecord(statistics.values) ? statistics.values : ({} as BotData["statistics"]["values"]),
-      history: isRecord(statistics.history) ? statistics.history : ({} as BotData["statistics"]["history"]),
-    },
+    statistics: merge(empty.statistics, live.statistics),
     chat: list(live.chat),
     plugins: list(live.plugins),
     pluginLog: list(live.pluginLog),

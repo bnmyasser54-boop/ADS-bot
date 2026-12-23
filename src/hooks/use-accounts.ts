@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { isTauri } from "@tauri-apps/api/core";
 
 import type { HubSettings } from "@/hooks/use-settings";
 
@@ -79,15 +78,12 @@ export function nextPort(accounts: Account[]): number {
 }
 
 /** A new account with its own bridge credentials. */
-export function freshAccount(accounts: Account[], name?: string, wantedSource?: "live" | "demo"): Account {
+export function freshAccount(accounts: Account[], name?: string): Account {
   const id = newId();
   const port = nextPort(accounts);
   return {
     id,
     name: name ?? `Account ${accounts.length + 1}`,
-    // A new installation should control the bot; the browser preview has no
-    // bridge to reach, so there it starts with the simulated bot.
-    source: wantedSource ?? (isTauri() ? "live" : "demo"),
     bridgeUrl: `http://127.0.0.1:${port}`,
     autoReconnect: true,
     instanceId: `oasis-${id.replace(/[^a-z0-9]/gi, "").slice(0, 10)}`,
@@ -105,16 +101,22 @@ function normalise(value: unknown): Account | null {
   const stored = value as Partial<Account>;
   if (typeof stored.id !== "string" || !stored.id) return null;
 
-  const base = freshAccount([], typeof stored.name === "string" && stored.name.trim() ? stored.name : "Account", stored.source === "demo" ? "demo" : stored.source === "live" ? "live" : undefined);
+  // Copied key by key, so settings an older hub stored and this one doesn't have are dropped.
+  const text = (kept: unknown, fallback = "") => (typeof kept === "string" ? kept : fallback);
+  const flag = (kept: unknown, fallback: boolean) => (typeof kept === "boolean" ? kept : fallback);
+  const base = freshAccount([], "Account");
   return {
-    ...base,
-    ...stored,
     id: stored.id,
-    name: typeof stored.name === "string" && stored.name.trim() ? stored.name : base.name,
-    instanceId: typeof stored.instanceId === "string" && stored.instanceId ? stored.instanceId : "",
-    token: typeof stored.token === "string" ? stored.token : "",
-    botPath: typeof stored.botPath === "string" ? stored.botPath : "",
-    botArgs: typeof stored.botArgs === "string" ? stored.botArgs : "",
+    name: text(stored.name).trim() || base.name,
+    bridgeUrl: text(stored.bridgeUrl) || base.bridgeUrl,
+    autoReconnect: flag(stored.autoReconnect, base.autoReconnect),
+    instanceId: text(stored.instanceId) || base.instanceId,
+    token: text(stored.token) || base.token,
+    confirmStop: flag(stored.confirmStop, base.confirmStop),
+    successToasts: flag(stored.successToasts, base.successToasts),
+    animateMap: flag(stored.animateMap, base.animateMap),
+    botPath: text(stored.botPath),
+    botArgs: text(stored.botArgs),
   };
 }
 

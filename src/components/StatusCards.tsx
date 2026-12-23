@@ -12,8 +12,6 @@ import { cn } from "@/lib/utils";
 interface StatusCardsProps {
   connection: ConnectionState;
   status: HubStatus | null;
-  /** Demo data is labelled so nobody mistakes it for a real session. */
-  isDemo: boolean;
   onManageConnection: () => void;
 }
 
@@ -23,7 +21,7 @@ const CONNECTION: Record<ConnectionState, { label: string; tone: DotTone }> = {
   disconnected: { label: "Disconnected", tone: "off" },
 };
 
-export function StatusCards({ connection, status, isDemo, onManageConnection }: StatusCardsProps) {
+export function StatusCards({ connection, status, onManageConnection }: StatusCardsProps) {
   // Keep the last known values on screen, but don't let them pass for live ones.
   const stale = connection !== "connected";
   const BaseIcon = status && BOT_BASE_ICONS[status.botBase];
@@ -84,7 +82,6 @@ export function StatusCards({ connection, status, isDemo, onManageConnection }: 
           <p className="flex min-w-0 items-center gap-2.5">
             <StatusDot tone={CONNECTION[connection].tone} />
             <span className="truncate font-medium">{CONNECTION[connection].label}</span>
-            {isDemo && <Badge variant="outline">Demo</Badge>}
           </p>
           <Button
             variant="ghost"

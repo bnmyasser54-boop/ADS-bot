@@ -25,6 +25,8 @@ interface BridgeState {
   status: HubStatus | null;
   /** Null until the bridge has sent the bot's settings. */
   config: BotConfig | null;
+  /** Settings sections the bridge left out. Their pages stay locked. */
+  missing: (keyof BotConfig)[];
   data: BotData | null;
   /** Setting changes on their way to the bot. Already part of `config`. */
   saves: ConfigChange[];
@@ -49,6 +51,7 @@ const INITIAL: BridgeState = {
   connection: "connecting",
   status: null,
   config: null,
+  missing: [],
   data: null,
   saves: [],
   savedAt: null,
@@ -85,13 +88,9 @@ function reducer(state: BridgeState, action: Action): BridgeState {
       return { ...state, logs: addLogs(state.logs, action.entries) };
     case "data":
       return { ...state, data: { ...state.data, ...action.data } as BotData };
-    case "config": {
-      const config = state.config
-        ? mergeConfig(state.config, action.config)
-        : (action.config as BotConfig);
-      // An echo of an older change mustn't undo one that's still being sent.
-      return { ...state, config: state.saves.reduce(mergeConfig, config) };
-    }
+    case "config":
+      // An older answer mustn't undo a change that's still being sent.
+      return { ...state, config: state.saves.reduce(mergeConfig, action.config), missing: action.missing };
     case "save-started":
       if (!state.config) return state;
       return {
@@ -120,10 +119,10 @@ function reducer(state: BridgeState, action: Action): BridgeState {
 }
 
 /** Owns the bridge connection. Components only ever see the state it returns. */
-export function useBridge({ source, bridgeUrl, autoReconnect, instanceId, token }: BridgeOptions) {
+export function useBridge({ bridgeUrl, autoReconnect, instanceId, token }: BridgeOptions) {
   const client = useMemo(
-    () => createBridge({ source, bridgeUrl, autoReconnect, instanceId, token }),
-    [source, bridgeUrl, autoReconnect, instanceId, token],
+    () => createBridge({ bridgeUrl, autoReconnect, instanceId, token }),
+    [bridgeUrl, autoReconnect, instanceId, token],
   );
   const [state, dispatch] = useReducer(reducer, INITIAL);
 
@@ -182,6 +181,5 @@ export function useBridge({ source, bridgeUrl, autoReconnect, instanceId, token 
     restoreLogs,
     connect: client.connect,
     disconnect: client.disconnect,
-    demo: client.demo,
   };
 }

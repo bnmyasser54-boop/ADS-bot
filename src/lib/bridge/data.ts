@@ -9,7 +9,8 @@ export interface BotData {
   accounts: Account[];
   queue: ServerQueue | null;
   skills: Skill[];
-  masteries: { name: string; level: number }[];
+  /** `code` is what the bot stores, `name` what it shows. */
+  masteries: { code: string; name: string; level: number }[];
   /** Skill ids. */
   activeBuffs: number[];
   party: Party | null;

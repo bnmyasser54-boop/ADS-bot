@@ -1,7 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
-import { FlaskConical, Plug } from "lucide-react";
 
-import { Segmented } from "@/components/Segmented";
 import { StatusDot, type DotTone } from "@/components/StatusDot";
 import { Button } from "@/components/ui/button";
 import {
@@ -76,7 +74,6 @@ function ConnectionForm({
   onDone,
 }: ConnectionFormProps & { onDone: () => void }) {
   const id = useId();
-  const [source, setSource] = useState(settings.source);
   const [bridgeUrl, setBridgeUrl] = useState(settings.bridgeUrl);
   const [autoReconnect, setAutoReconnect] = useState(settings.autoReconnect);
   const [instanceId, setInstanceId] = useState(settings.instanceId);
@@ -86,12 +83,10 @@ function ConnectionForm({
 
   const connected = connection === "connected";
   const changed =
-    source !== settings.source ||
-    (source === "live" &&
-      (bridgeUrl.trim() !== settings.bridgeUrl ||
-        autoReconnect !== settings.autoReconnect ||
-        instanceId.trim() !== settings.instanceId ||
-        token.trim() !== settings.token));
+    bridgeUrl.trim() !== settings.bridgeUrl ||
+    autoReconnect !== settings.autoReconnect ||
+    instanceId.trim() !== settings.instanceId ||
+    token.trim() !== settings.token;
 
   useEffect(() => {
     if (submitted && connected) onDone();
@@ -100,25 +95,24 @@ function ConnectionForm({
   function submit(event: FormEvent) {
     event.preventDefault();
     const address = bridgeUrl.trim();
-    if (source === "live" && !isBridgeAddress(address)) {
+    if (!isBridgeAddress(address)) {
       setInvalid(true);
       return;
     }
     if (changed) {
       onDisconnect();
-      onChange({ source, bridgeUrl: address, autoReconnect, instanceId: instanceId.trim(), token: token.trim() });
+      onChange({ bridgeUrl: address, autoReconnect, instanceId: instanceId.trim(), token: token.trim() });
     } else {
       onConnect();
     }
     setSubmitted(true);
   }
 
-  const target = settings.source === "demo" ? "demo data" : settings.bridgeUrl;
   const summary =
     connection === "connected"
-      ? `Connected to ${target}`
+      ? `Connected to ${settings.bridgeUrl}`
       : connection === "connecting"
-        ? `Connecting to ${target}`
+        ? `Connecting to ${settings.bridgeUrl}`
         : (error ?? "Disconnected");
 
   return (
@@ -131,80 +125,63 @@ function ConnectionForm({
         {summary}
       </p>
 
-      <Segmented
-        label="Data source"
-        value={source}
-        options={[
-          { value: "demo", label: "Demo data", icon: FlaskConical },
-          { value: "live", label: "Live bridge", icon: Plug },
-        ]}
-        onChange={setSource}
-        className="w-full"
-      />
-
-      {source === "live" ? (
-        <div className="grid gap-5">
-          <div className="grid gap-2">
-            <Label htmlFor={`${id}-address`}>Bridge address</Label>
-            <Input
-              id={`${id}-address`}
-              type="url"
-              inputMode="url"
-              spellCheck={false}
-              placeholder="http://127.0.0.1:7710"
-              value={bridgeUrl}
-              aria-invalid={invalid}
-              aria-describedby={invalid ? `${id}-problem` : undefined}
-              onChange={(event) => {
-                setBridgeUrl(event.target.value);
-                setInvalid(false);
-              }}
-            />
-            {invalid && (
-              <p id={`${id}-problem`} className="text-[13px] text-destructive-text">
-                Enter a full address, like http://127.0.0.1:7710
-              </p>
-            )}
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor={`${id}-instance`}>Instance ID</Label>
-            <Input
-              id={`${id}-instance`}
-              value={instanceId}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(event) => setInstanceId(event.target.value)}
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor={`${id}-token`}>Bridge token</Label>
-            <Input
-              id={`${id}-token`}
-              type="password"
-              value={token}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(event) => setToken(event.target.value)}
-            />
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              The hub fills both in for bots it opens itself. For a bot you started yourself, copy them from{" "}
-              <span className="font-mono">User/WebBridge/&lt;instance&gt;.json</span> in the bot folder.
+      <div className="grid gap-5">
+        <div className="grid gap-2">
+          <Label htmlFor={`${id}-address`}>Bridge address</Label>
+          <Input
+            id={`${id}-address`}
+            type="url"
+            inputMode="url"
+            spellCheck={false}
+            placeholder="http://127.0.0.1:7710"
+            value={bridgeUrl}
+            aria-invalid={invalid}
+            aria-describedby={invalid ? `${id}-problem` : undefined}
+            onChange={(event) => {
+              setBridgeUrl(event.target.value);
+              setInvalid(false);
+            }}
+          />
+          {invalid && (
+            <p id={`${id}-problem`} className="text-[13px] text-destructive-text">
+              Enter a full address, like http://127.0.0.1:7710
             </p>
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <Label htmlFor={`${id}-reconnect`}>Reconnect automatically</Label>
-            <Switch
-              id={`${id}-reconnect`}
-              checked={autoReconnect}
-              onCheckedChange={setAutoReconnect}
-            />
-          </div>
+          )}
         </div>
-      ) : (
-        <p className="text-muted-foreground">
-          A simulated bot that runs inside the hub. Every button works, nothing reaches the game.
-        </p>
-      )}
+        <div className="grid gap-2">
+          <Label htmlFor={`${id}-instance`}>Instance ID</Label>
+          <Input
+            id={`${id}-instance`}
+            value={instanceId}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(event) => setInstanceId(event.target.value)}
+          />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={`${id}-token`}>Bridge token</Label>
+          <Input
+            id={`${id}-token`}
+            type="password"
+            value={token}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(event) => setToken(event.target.value)}
+          />
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            The hub fills both in for bots it opens itself. For a bot you started yourself, copy them from{" "}
+            <span className="font-mono">User/WebBridge/&lt;instance&gt;.json</span> in the bot folder.
+          </p>
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <Label htmlFor={`${id}-reconnect`}>Reconnect automatically</Label>
+          <Switch
+            id={`${id}-reconnect`}
+            checked={autoReconnect}
+            onCheckedChange={setAutoReconnect}
+          />
+        </div>
+      </div>
 
       <DialogFooter>
         {connected && !changed ? (
