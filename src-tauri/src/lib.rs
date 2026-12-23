@@ -23,7 +23,7 @@ struct BridgeReply {
 }
 
 fn parse_timeout(timeout_ms: Option<u64>) -> Duration {
-    Duration::from_millis(timeout_ms.unwrap_or(5_000).clamp(250, 20_000))
+    Duration::from_millis(timeout_ms.unwrap_or(5_000).clamp(250, 900_000))
 }
 
 /// One request to a local bot bridge. Runs on a blocking thread so a slow bot
@@ -103,8 +103,7 @@ fn launch_bot(
         .args(&args)
         .env("OASIS_BRIDGE_INSTANCE_ID", instance_id.trim())
         .env("OASIS_BRIDGE_TOKEN", token.trim())
-        .env("OASIS_BRIDGE_PORT", port.to_string())
-        .env("OASIS_BRIDGE_TELEMETRY_MS", "1000");
+        .env("OASIS_BRIDGE_PORT", port.to_string());
 
     if let Some(bind) = bind.filter(|value| !value.trim().is_empty()) {
         command.env("OASIS_BRIDGE_BIND", bind.trim());
@@ -127,7 +126,13 @@ fn launch_bot(
         command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
     }
 
-    let child = command.spawn().map_err(|error| format!("Couldn't open the bot: {error}"))?;
+    const ELEVATION_REQUIRED: i32 = 740;
+    let child = command.spawn().map_err(|error| match error.raw_os_error() {
+        Some(ELEVATION_REQUIRED) => {
+            "Windows only opens this bot as administrator. Open the hub as administrator too.".to_string()
+        }
+        _ => format!("Couldn't open the bot: {error}"),
+    })?;
     Ok(child.id())
 }
 

@@ -124,7 +124,7 @@ internal static class TrainingAreas
             return CreateHere("Training area", new TrainingAreaConfig().Radius);
 
         Place(area, Game.Player.Movement.Source);
-        return Save("Area moved to your character");
+        return Save();
     }
 
     /// <summary>Adds an area where the character stands and makes it the active one.</summary>
@@ -144,7 +144,7 @@ internal static class TrainingAreas
         Place(area, Game.Player.Movement.Source);
         All.Add(area);
         KeepIndex();
-        return Save("Area created");
+        return Save();
     }
 
     private static void Place(TrainingAreaConfig area, Position position)
@@ -158,10 +158,10 @@ internal static class TrainingAreas
     private static void KeepIndex() =>
         PlayerConfig.Profile.Training.Index = Math.Max(0, All.FindIndex(area => area.IsActive));
 
-    private static Reply Save(string message)
+    private static Reply Save()
     {
         PlayerConfig.Save();
         BotUi.Announce("OnSetTrainingArea");
-        return Reply.Done(message);
+        return Reply.Done();
     }
 }

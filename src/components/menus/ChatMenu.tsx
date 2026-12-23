@@ -146,10 +146,14 @@ function Messages({
             {formatClock(time)}
           </time>
           <p className="min-w-0 wrap-anywhere">
-            <span className={cn("font-medium", sender === self ? "text-primary" : "text-sand")}>
-              {to ? `To ${to}` : sender}
-            </span>
-            <span className="text-muted-foreground">: </span>
+            {(to || sender) && (
+              <>
+                <span className={cn("font-medium", sender === self ? "text-primary" : "text-sand")}>
+                  {to ? `To ${to}` : sender}
+                </span>
+                <span className="text-muted-foreground">: </span>
+              </>
+            )}
             {text}
           </p>
         </li>

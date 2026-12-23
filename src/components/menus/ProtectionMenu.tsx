@@ -42,7 +42,7 @@ const ICONS = { potion: FlaskRound, vigor: Droplet, skill: Flame };
 
 function RecoveryPanel() {
   const { protection } = useBot().config;
-  const skills = useSkillOptions("buff", "heal");
+  const skills = useSkillOptions("self");
 
   return (
     <Panel title="Health / Mana recovery">
@@ -222,7 +222,7 @@ function Thresholds({ pool, marks }: { pool: "hp" | "mp"; marks: Mark[] }) {
 }
 
 function BadStatusPanel() {
-  const skills = useSkillOptions("buff", "heal");
+  const skills = useSkillOptions("self");
   return (
     <Panel title="Bad status">
       <ToggleRow setting="protection.useUniversalPills" label="Use Universal Pills" always />

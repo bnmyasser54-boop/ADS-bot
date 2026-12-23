@@ -119,14 +119,23 @@ export function ItemFilterTab() {
   const { shopping } = config;
   const [filter, setFilter] = useState(NO_FILTER);
   const [page, setPage] = useState<ItemPage | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
     let outdated = false;
     // A short wait, so typing doesn't ask the bot for every letter.
     const timer = setTimeout(async () => {
-      const result = await searchItems(filter).catch(() => ({ items: [], total: 0 }));
-      if (!outdated) setPage(result);
-    }, 150);
+      try {
+        const result = await searchItems(filter);
+        if (outdated) return;
+        setPage(result);
+        setProblem(null);
+      } catch (cause) {
+        if (outdated) return;
+        setPage(null);
+        setProblem(cause instanceof Error ? cause.message : String(cause));
+      }
+    }, 250);
     return () => {
       outdated = true;
       clearTimeout(timer);
@@ -254,7 +263,9 @@ export function ItemFilterTab() {
             : undefined
         }
       >
-        {page && !page.items.length ? (
+        {problem ? (
+          <EmptyNote>The search didn&apos;t work. {problem}</EmptyNote>
+        ) : page && !page.items.length ? (
           <EmptyNote>No items match this filter.</EmptyNote>
         ) : (
           <Table>

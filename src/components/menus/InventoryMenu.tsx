@@ -131,16 +131,18 @@ export const InventoryMenu = memo(function InventoryMenu() {
             <div className="mt-2">
               <ToggleRow setting="inventory.autoSort" label="Auto sort" />
             </div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="mt-1"
-              disabled={!container?.items.length}
-              onClick={() => act({ type: "sort-items", container: id }, "Items sorted")}
-            >
-              Sort
-            </Button>
+            {id === "inventory" && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="mt-1"
+                disabled={!container?.items.length}
+                onClick={() => act({ type: "sort-items", container: id }, "Sorting the inventory")}
+              >
+                Sort
+              </Button>
+            )}
           </Panel>
           {item && <ItemPanel key={`${id}-${item.slot}`} container={id} item={item} />}
         </Stack>
@@ -195,8 +197,7 @@ function ItemPanel({ container, item }: { container: ContainerId; item: Inventor
   const { config, update, act } = useBot();
   const { containers, reversePlaces } = useBotData();
   const { itemsAtTrainplace, autoUseAccordingToPurpose } = config.inventory;
-  const { slot, code, name } = item;
-  const isReverse = code.startsWith("ITEM_ETC_SCROLL_REVERSE_RETURN");
+  const { slot, code, name, reverse } = item;
 
   const toggled = (list: string[]) =>
     list.includes(code) ? list.filter((other) => other !== code) : [...list, code];
@@ -207,7 +208,7 @@ function ItemPanel({ container, item }: { container: ContainerId; item: Inventor
         <Button
           type="button"
           size="sm"
-          disabled={!item.usable || container !== "inventory"}
+          disabled={!item.usable || reverse || container !== "inventory"}
           onClick={() => act({ type: "use-item", container, slot }, `Used ${name}`)}
         >
           Use
@@ -234,14 +235,14 @@ function ItemPanel({ container, item }: { container: ContainerId; item: Inventor
         )}
         <ConfirmButton
           question="Really drop?"
-          disabled={container !== "inventory"}
+          disabled={!item.droppable || (container !== "inventory" && container !== "grabPet")}
           onConfirm={() => act({ type: "drop-item", container, slot }, `Dropped ${name}`)}
         >
           Drop
         </ConfirmButton>
       </div>
 
-      {isReverse && (
+      {reverse && (
         <div className="grid gap-2 border-t py-2.5">
           <p className="text-[13px] text-muted-foreground">Use it to go to</p>
           <Button

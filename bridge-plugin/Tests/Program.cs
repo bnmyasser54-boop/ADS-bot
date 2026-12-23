@@ -506,7 +506,7 @@ internal static class Checks
             data["accounts"]?.ToJsonString() ?? "Not sent"
         );
         var everything = data.ToJsonString() + (await Program.Get("config")).ToJsonString() + (await Program.Get("logs")).ToJsonString();
-        Program.Check("No reply has a password in it", !everything.Contains("s3cret") && !everything.Contains(nameof(Token)));
+        Program.Check("No reply has a password in it", !everything.Contains("s3cret") && !everything.Contains("test-token"));
 
         // The bot's General tab saves whatever account it shows.
         Program.OnWindow(() => Program.CallPrivate(Upstream.GeneralView.Get(), "LoadAccounts"));

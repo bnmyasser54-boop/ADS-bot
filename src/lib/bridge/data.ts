@@ -11,8 +11,8 @@ export interface BotData {
   skills: Skill[];
   /** `code` is what the bot stores, `name` what it shows. */
   masteries: { code: string; name: string; level: number }[];
-  /** Skill ids. */
-  activeBuffs: number[];
+  /** Buffs on the character, whoever cast them. */
+  activeBuffs: { id: number; name: string }[];
   party: Party | null;
   partyMatching: PartyMatching;
   /** Buffs that can be cast on others. A limit of 0 means no limit. */
@@ -78,8 +78,11 @@ export interface Skill {
   id: number;
   name: string;
   level: number;
+  /** "Ability" for skills that come from an item. */
   mastery: string;
-  kind: "attack" | "buff" | "imbue" | "heal" | "resurrection" | "teleport";
+  kind: "attack" | "buff" | "imbue" | "resurrection" | "teleport";
+  /** Works on the character itself. */
+  self: boolean;
   /** A higher rank of the same skill is known. */
   outdated: boolean;
 }
@@ -150,6 +153,9 @@ export interface InventoryItem {
   rarity: string;
   kind: "potion" | "pill" | "scroll" | "weapon" | "armor" | "accessory" | "ammo" | "alchemy" | "other";
   usable: boolean;
+  droppable: boolean;
+  /** A reverse return scroll, which asks where to go. */
+  reverse: boolean;
 }
 
 export interface Container {

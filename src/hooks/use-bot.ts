@@ -46,18 +46,17 @@ export function useSetting<V>(path: SettingPath<V>) {
   return [value, setValue] as const;
 }
 
-/** Known skills as options for a select, with "None" first. No kinds means all of them. */
-export function useSkillOptions(...kinds: Skill["kind"][]) {
+/** Known skills as options for a select, with "None" first. "self" takes everything that works on the character. */
+export function useSkillOptions(wanted: Skill["kind"] | "self") {
   const { skills } = useBotData();
-  const accepted = kinds.join();
 
   return useMemo(
     () => [
       { value: 0, label: "None" },
       ...skills
-        .filter(({ kind }) => !accepted || accepted.split(",").includes(kind))
+        .filter((skill) => (wanted === "self" ? skill.self : skill.kind === wanted))
         .map(({ id, name }) => ({ value: id, label: name })),
     ],
-    [skills, accepted],
+    [skills, wanted],
   );
 }

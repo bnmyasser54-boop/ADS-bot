@@ -230,7 +230,7 @@ export function PartyMatching() {
             variant="secondary"
             size="sm"
             disabled={party !== null}
-            onClick={() => act({ type: "auto-match-party" }, "Joined a party")}
+            onClick={() => act({ type: "auto-match-party" }, "Looking for a party")}
           >
             Auto match
           </Button>

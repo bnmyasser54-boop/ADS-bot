@@ -155,7 +155,7 @@ function AreaPanel() {
             label="Radius"
             value={active.radius}
             min={5}
-            limit={500}
+            limit={100}
             onChange={(radius) => change({ radius })}
           />
           <Button

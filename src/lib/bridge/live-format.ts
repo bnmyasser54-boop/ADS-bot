@@ -167,9 +167,7 @@ export function formatData(raw: unknown): BotData | null {
     queue: isRecord(live.queue) ? (live.queue as BotData["queue"]) : null,
     skills: list(live.skills),
     masteries: list(live.masteries),
-    activeBuffs: list(live.activeBuffs)
-      .map((buff) => (typeof buff === "number" ? buff : num(isRecord(buff) ? buff.id : 0, NaN)))
-      .filter((id) => Number.isFinite(id)),
+    activeBuffs: list(live.activeBuffs),
     party: isRecord(live.party) ? (live.party as BotData["party"]) : null,
     partyMatching: merge(empty.partyMatching, live.partyMatching),
     partyBuffs: list(live.partyBuffs),

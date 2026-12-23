@@ -141,7 +141,11 @@ function Shopping() {
             </ul>
           ) : (
             <EmptyNote>
-              {query ? "Nothing here by that name." : "This store only sells equipment."}
+              {query
+                ? "Nothing here by that name."
+                : shops[store].length
+                  ? "This store only sells equipment."
+                  : "The bot has no products for this store."}
             </EmptyNote>
           )}
         </Panel>

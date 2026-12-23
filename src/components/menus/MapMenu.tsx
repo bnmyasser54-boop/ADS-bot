@@ -96,7 +96,9 @@ export const MapMenu = memo(function MapMenu() {
         </div>
         <p className="px-1 text-[13px] text-muted-foreground">
           {view === "mesh"
-            ? "Drag to look around. Red cells can't be walked on."
+            ? navMesh
+              ? "Drag to look around. Red cells can't be walked on."
+              : "The bot has no navigation mesh for this place, so this is the minimap."
             : running
               ? "Stop the bot to walk by clicking the map."
               : "Click the map to walk there."}

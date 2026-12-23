@@ -87,25 +87,19 @@ function Library({ type }: { type: MonsterType }) {
       {tab === "skills" ? (
         <SkillList skills={skills} masteries={masteries} party={party} type={type} />
       ) : (
-        <ActiveBuffs skills={skills} active={activeBuffs} />
+        <ActiveBuffs active={activeBuffs} />
       )}
     </Panel>
   );
 }
 
-const ActiveBuffs = memo(function ActiveBuffs({
-  skills,
-  active,
-}: {
-  skills: Skill[];
-  active: number[];
-}) {
+const ActiveBuffs = memo(function ActiveBuffs({ active }: { active: BotData["activeBuffs"] }) {
   if (!active.length) return <EmptyNote className="mt-1">No buffs are active.</EmptyNote>;
   return (
     <ul>
-      {active.map((id) => (
+      {active.map(({ id, name }) => (
         <li key={id} className="flex h-9 items-center">
-          {skills.find((skill) => skill.id === id)?.name ?? id}
+          {name}
         </li>
       ))}
     </ul>
@@ -128,10 +122,14 @@ const SkillList = memo(function SkillList({
       (skill) =>
         (isAttack(skill) ? showAttacks : showBuffs) && !(hideLowerLevelSkills && skill.outdated),
     );
-    return masteries
-      .map((mastery) => ({
-        ...mastery,
-        skills: shown.filter((skill) => skill.mastery === mastery.name),
+    const levels = new Map<string, number | null>(masteries.map(({ name, level }) => [name, level]));
+    // Skills from items don't belong to a mastery, so they make their own group.
+    for (const { mastery } of shown) if (!levels.has(mastery)) levels.set(mastery, null);
+    return [...levels]
+      .map(([name, level]) => ({
+        name,
+        level,
+        skills: shown.filter((skill) => skill.mastery === name),
       }))
       .filter((group) => group.skills.length);
   }, [skills, masteries, showAttacks, showBuffs, hideLowerLevelSkills]);
@@ -202,8 +200,8 @@ const SkillList = memo(function SkillList({
       {groups.map((group) => (
         <section key={group.name}>
           <h3 className="flex justify-between pt-3 pb-1 text-[13px] text-muted-foreground">
-            {group.name}
-            <span className="tabular-nums">Mastery {group.level}</span>
+            {group.name || "Other"}
+            {group.level !== null && <span className="tabular-nums">Mastery {group.level}</span>}
           </h3>
           <ul>
             {group.skills.map((skill) => {
@@ -248,13 +246,17 @@ const SkillList = memo(function SkillList({
                       >
                         Add to buffs
                       </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        onSelect={() => act({ type: "cast-skill", skill: skill.id }, `Used ${skill.name}`)}
-                      >
-                        Use
-                      </DropdownMenuItem>
-                      {others.length > 0 && (
+                      {!isAttack(skill) && (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            onSelect={() => act({ type: "cast-skill", skill: skill.id }, `Used ${skill.name}`)}
+                          >
+                            Use
+                          </DropdownMenuItem>
+                        </>
+                      )}
+                      {!isAttack(skill) && others.length > 0 && (
                         <>
                           <DropdownMenuSeparator />
                           <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
@@ -468,7 +470,7 @@ function AdvancedSetup() {
   const resurrections = useSkillOptions("resurrection");
   const teleports = useSkillOptions("teleport");
   const masteryOptions = useMemo(
-    () => masteries.map(({ name }) => ({ value: name, label: name })),
+    () => masteries.map(({ code, name }) => ({ value: code, label: name })),
     [masteries],
   );
 

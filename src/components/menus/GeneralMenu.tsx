@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { useBot, useBotData, useSetting } from "@/hooks/use-bot";
+import { useBot, useBotData, useBotStatus, useSetting } from "@/hooks/use-bot";
 import { ALARMS, CLIENT_TYPES, type AlarmId, type ClientType } from "@/lib/bridge/config";
 import type { AccountInput } from "@/lib/bridge/data";
 import { formatDuration, formatNumber, plural } from "@/lib/format";
@@ -138,7 +138,7 @@ function ClientPanel() {
   const [path, setPath] = useSetting<string>("general.silkroadExecutable");
 
   return (
-    <Panel title="Game client" action={<Badge variant="outline">v{version}</Badge>}>
+    <Panel title="Game client" action={version && <Badge variant="outline">v{version}</Badge>}>
       <Field label="Silkroad executable path" htmlFor={id}>
         <PathField
           id={id}
@@ -450,6 +450,7 @@ function QueuePanel() {
           type="button"
           variant="secondary"
           size="sm"
+          disabled={!queue}
           onClick={() => act({ type: "toggle-pending-window" })}
         >
           Toggle pending window
@@ -496,6 +497,8 @@ function SoundPanel() {
   const [open, setOpen] = useState(false);
   const { config, update } = useBot();
   const { sounds } = config.alarms;
+  // The only part of this page the bot keeps per character.
+  const inGame = useBotStatus().character !== null;
   const active = ALARMS.filter((id) => sounds[id].play).map((id) => ALARM_LABELS[id]);
 
   const change = (id: AlarmId, next: Partial<(typeof sounds)[AlarmId]>) =>
@@ -505,13 +508,17 @@ function SoundPanel() {
     <Panel
       title="Sound notifications"
       action={
-        <Button type="button" variant="secondary" size="sm" onClick={() => setOpen(true)}>
+        <Button type="button" variant="secondary" size="sm" disabled={!inGame} onClick={() => setOpen(true)}>
           Open settings
         </Button>
       }
     >
       <p className="text-muted-foreground">
-        {active.length ? `Plays a sound for: ${active.join(", ")}.` : "No sounds are on."}
+        {!inGame
+          ? "Log a character in to see its sounds."
+          : active.length
+            ? `Plays a sound for: ${active.join(", ")}.`
+            : "No sounds are on."}
       </p>
 
       <Dialog open={open} onOpenChange={setOpen}>

@@ -81,7 +81,7 @@ const WITHOUT_CHARACTER: View[] = ["general", "log", "plugins"];
 export const needsCharacter = (view: View) => !WITHOUT_CHARACTER.includes(view);
 
 const SETTINGS: Partial<Record<View, (keyof BotConfig)[]>> = {
-  general: ["general", "alarms"],
+  general: ["general"],
   training: ["training"],
   skills: ["skills"],
   protection: ["protection"],

@@ -245,8 +245,8 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
     async (command: BotCommand) => {
       const { ok, message } = await run(command);
       const { done, failed } = COMMANDS[command];
-      if (!ok) toast.error(failed, { description: message });
-      else if (successToasts) toast.success(done, { description: message });
+      if (!ok) toast.error(failed, { description: message || undefined });
+      else if (successToasts) toast.success(done, { description: message || undefined });
     },
     [run, successToasts],
   );
@@ -262,7 +262,8 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
   const update = useCallback<Bot["update"]>(
     async (change) => {
       const { ok, message } = await updateConfig(change);
-      if (!ok) toast.error("That setting wasn't saved", { description: message });
+      if (!ok) toast.error("That setting wasn't saved", { description: message || undefined });
+      else if (message) toast.info(message);
     },
     [updateConfig],
   );
@@ -270,8 +271,8 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
   const act = useCallback<Bot["act"]>(
     async (action, done) => {
       const result = await sendAction(action);
-      if (!result.ok) toast.error("OasisBot couldn't do that", { description: result.message });
-      else if (done && successToasts) toast.success(done, { description: result.message });
+      if (!result.ok) toast.error("OasisBot couldn't do that", { description: result.message || undefined });
+      else if (done && successToasts) toast.success(done, { description: result.message || undefined });
       return result;
     },
     [sendAction, successToasts],

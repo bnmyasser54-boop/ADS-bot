@@ -125,115 +125,92 @@ pub fn request(
 
     let mut buffer: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 8192];
-    let mut head_at: Option<usize> = None;
-    let mut expected: Option<usize> = None;
-    let mut chunked = false;
-    let mut complete = false;
+    let mut head: Option<Head> = None;
 
     loop {
         match stream.read(&mut chunk) {
+            // The bridge hung up. Fine when it never said how long the reply is.
             Ok(0) => break,
             Ok(read) => {
                 buffer.extend_from_slice(&chunk[..read]);
                 if buffer.len() > MAX_REPLY {
                     return Err("The bridge sent a reply that is too large.".into());
                 }
-                if head_at.is_none() {
-                    if let Some(at) = find(&buffer, b"\r\n\r\n") {
-                        let end = at + 4;
-                        let text = String::from_utf8_lossy(&buffer[..at]).to_string();
-                        let mut lines = text.split("\r\n");
-                        let status_line = lines.next().unwrap_or("");
-                        let status: u16 = status_line
-                            .split_whitespace()
-                            .nth(1)
-                            .and_then(|code| code.parse().ok())
-                            .ok_or("The bridge sent an answer this hub doesn't understand.")?;
-                        if !(100..600).contains(&status) {
-                            return Err("The bridge sent an answer this hub doesn't understand.".into());
-                        }
-                        let chunked_header = lines.any(|line| {
-                            let lower = line.to_ascii_lowercase();
-                            lower.starts_with("transfer-encoding:") && lower.contains("chunked")
-                        });
-                        expected = lines
-                            .clone()
-                            .find_map(|line| {
-                                let (name, value) = line.split_once(':')?;
-                                if name.eq_ignore_ascii_case("content-length") {
-                                    value.trim().parse::<usize>().ok()
-                                } else {
-                                    None
-                                }
-                            });
-                        chunked = chunked_header;
-                        head_at = Some(end);
-                    }
+                if head.is_none() {
+                    head = Head::parse(&buffer)?;
                 }
-                if let Some(end) = head_at {
-                    if !chunked {
-                        if let Some(length) = expected {
-                            if buffer.len() >= end + length {
-                                complete = true;
-                                break;
-                            }
-                        }
-                    } else if decode_chunked(&buffer[end..]).is_ok() {
-                        complete = true;
-                        break;
-                    }
+                if let Some(body) = head.as_ref().and_then(|head| head.body(&buffer)) {
+                    return Ok(Reply { status: head.map_or(0, |head| head.status), body });
                 }
             }
             Err(error) if error.kind() == ErrorKind::WouldBlock || error.kind() == ErrorKind::TimedOut => {
-                if head_at.is_none() {
-                    return Err(format!("No answer from {where_to} in time. Is the bot running with its WebBridge plugin?"));
-                }
-                if !chunked && expected.is_some_and(|length| buffer.len() >= head_at.unwrap() + length) {
-                    break;
-                }
-                if complete {
-                    break;
-                }
-                return Err(format!("The bridge at {where_to} stopped answering halfway through a reply."));
+                return Err(match head {
+                    None => format!("No answer from {where_to} in time. Is the bot running with its WebBridge plugin?"),
+                    Some(_) => format!("The bridge at {where_to} stopped answering halfway through a reply."),
+                });
             }
             Err(error) => return Err(format!("The connection to {where_to} dropped ({error}).")),
         }
     }
 
-    let end = head_at.ok_or_else(|| format!("{where_to} closed the connection without answering. Is that the bridge's address?"))?;
-    let text = String::from_utf8_lossy(&buffer[..end - 4]).to_string();
-    let mut lines = text.split("\r\n");
-    let status: u16 = lines
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .and_then(|code| code.parse().ok())
-        .ok_or("The bridge sent an answer this hub doesn't understand.")?;
-    let chunked = lines.any(|line| {
-        let lower = line.to_ascii_lowercase();
-        lower.starts_with("transfer-encoding:") && lower.contains("chunked")
-    });
-    let length = lines.clone().find_map(|line| {
-        let (name, value) = line.split_once(':')?;
-        if name.eq_ignore_ascii_case("content-length") {
-            value.trim().parse::<usize>().ok()
-        } else {
-            None
+    match head {
+        None => Err(format!("{where_to} closed the connection without answering. Is that the bridge's address?")),
+        Some(head) if head.length.is_some() || head.chunked => {
+            Err(format!("The bridge at {where_to} stopped answering halfway through a reply."))
         }
-    });
+        Some(head) => Ok(Reply {
+            status: head.status,
+            body: String::from_utf8_lossy(&buffer[head.end..]).into_owned(),
+        }),
+    }
+}
 
-    let raw = &buffer[end..];
-    let body_bytes: Vec<u8> = if chunked {
-        decode_chunked(raw)?
-    } else if let Some(length) = length {
-        raw[..raw.len().min(length)].to_vec()
-    } else {
-        raw.to_vec()
-    };
+/// Everything before the body of a reply.
+struct Head {
+    status: u16,
+    length: Option<usize>,
+    chunked: bool,
+    /// Where the body starts.
+    end: usize,
+}
 
-    Ok(Reply {
-        status,
-        body: String::from_utf8_lossy(&body_bytes).into_owned(),
-    })
+impl Head {
+    /// `None` until all of it has arrived.
+    fn parse(buffer: &[u8]) -> Result<Option<Self>, String> {
+        let Some(at) = find(buffer, b"\r\n\r\n") else {
+            return Ok(None);
+        };
+        let text = String::from_utf8_lossy(&buffer[..at]);
+        let mut lines = text.split("\r\n");
+        let status = lines
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .and_then(|code| code.parse::<u16>().ok())
+            .filter(|code| (100..600).contains(code))
+            .ok_or("The bridge sent an answer this hub doesn't understand.")?;
+
+        let mut head = Self { status, length: None, chunked: false, end: at + 4 };
+        for (name, value) in lines.filter_map(|line| line.split_once(':')) {
+            if name.eq_ignore_ascii_case("content-length") {
+                head.length = value.trim().parse().ok();
+            } else if name.eq_ignore_ascii_case("transfer-encoding") {
+                head.chunked = value.to_ascii_lowercase().contains("chunked");
+            }
+        }
+        Ok(Some(head))
+    }
+
+    /// The body, once all of it is there. `None` too when only the end of the
+    /// connection can tell.
+    fn body(&self, buffer: &[u8]) -> Option<String> {
+        let raw = &buffer[self.end..];
+        let body = if self.chunked {
+            decode_chunked(raw).ok()?
+        } else {
+            raw.get(..self.length?)?.to_vec()
+        };
+        Some(String::from_utf8_lossy(&body).into_owned())
+    }
 }
 
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -332,10 +309,37 @@ mod tests {
 
     #[test]
     fn an_error_status_is_an_answer_not_a_failure() {
-        let url = serve(|_| b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 21\r\n\r\n{\"error\":\"unauthorized\"}".to_vec());
+        let url = serve(|_| b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 24\r\n\r\n{\"error\":\"unauthorized\"}".to_vec());
         let reply = request(&url, "/status", "GET", &[], None, Duration::from_secs(3)).unwrap();
         assert_eq!(reply.status, 401);
         assert!(reply.body.contains("unauthorized"));
+    }
+
+    #[test]
+    fn a_reply_ends_where_it_says_even_if_the_connection_stays_open() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut seen = [0u8; 1024];
+            let _ = socket.read(&mut seen);
+            let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"ok\":true}");
+            // Keeps the socket until the test is over.
+            let _ = wait.recv();
+        });
+        let started = std::time::Instant::now();
+        let reply = request(&format!("http://127.0.0.1:{port}"), "/status", "GET", &[], None, Duration::from_secs(5)).unwrap();
+        assert_eq!(reply.body, r#"{"ok":true}"#);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        drop(done);
+    }
+
+    #[test]
+    fn a_reply_that_is_cut_short_is_an_error() {
+        let url = serve(|_| b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{\"ok\":".to_vec());
+        let error = request(&url, "/data", "GET", &[], None, Duration::from_secs(3)).unwrap_err();
+        assert!(error.contains("halfway"), "{error}");
     }
 
     #[test]
