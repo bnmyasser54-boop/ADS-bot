@@ -21,6 +21,7 @@ interface HubDashboardProps {
   pending: BotCommand[];
   pictures: Pictures;
   animateMap: boolean;
+  mapRate: number;
   onRun: (command: BotCommand) => void;
   onConnect: () => void;
   onManageConnection: () => void;
@@ -37,6 +38,7 @@ export function HubDashboard({
   pending,
   pictures,
   animateMap,
+  mapRate,
   onRun,
   onConnect,
   onManageConnection,
@@ -62,6 +64,7 @@ export function HubDashboard({
               running={live?.running ?? false}
               buffing={live?.activity === "Buffing"}
               animate={animateMap}
+              rate={mapRate}
             />
             <BotStatus
               connection={connection}

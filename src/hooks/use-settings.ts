@@ -1,5 +1,8 @@
 import type { BridgeOptions } from "@/lib/bridge";
 
+/** Limits for `mapRate`. The bot itself moves everyone about sixty times a second. */
+export const MAP_RATE = { min: 1, max: 30, normal: 10 };
+
 /** The hub's own preferences. Each account keeps its own copy, see use-accounts.ts. */
 export interface HubSettings extends BridgeOptions {
   /** Ask before stopping the bot. */
@@ -8,6 +11,8 @@ export interface HubSettings extends BridgeOptions {
   successToasts: boolean;
   /** Wind, ripples and easing on the training map. */
   animateMap: boolean;
+  /** How many times a second the maps on the Dashboard and Map pages get new positions. */
+  mapRate: number;
 }
 
 export type UpdateSettings = (change: Partial<HubSettings>) => void;

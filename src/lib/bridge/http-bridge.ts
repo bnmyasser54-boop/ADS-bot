@@ -17,11 +17,12 @@ const REQUEST_TIMEOUT_MS = 3_500;
 const COMMAND_TIMEOUT_MS = 15_000;
 /** The file window stays open for as long as the user needs. */
 const BROWSE_TIMEOUT_MS = 600_000;
-const STATUS_EVERY_MS = 1_000;
-/** In status rounds. The bot's own windows can change its settings too. */
-const LOGS_EVERY = 2;
-const DATA_EVERY = 3;
-const CONFIG_EVERY = 10;
+/** Status reads per second while no page shows where everything is. */
+const IDLE_RATE = 1;
+const LOGS_EVERY_MS = 2_000;
+const DATA_EVERY_MS = 3_000;
+/** The bot's own windows can change its settings too. */
+const CONFIG_EVERY_MS = 10_000;
 const MAX_RETRY_DELAY_MS = 15_000;
 
 const describe = (cause: unknown) =>
@@ -41,8 +42,8 @@ const describe = (cause: unknown) =>
  *   POST  /actions/{type}      the rest of the BotAction in, CommandResult out
  *
  * Every call except /health needs the account's bearer token and instance id.
- * The hub polls: status every second, the rest every few rounds and right after
- * something it did itself.
+ * The hub polls: the status as often as `setRate` says, the rest every few
+ * seconds and right after something it did itself.
  */
 export function createHttpBridge({ bridgeUrl, autoReconnect, instanceId = "", token = "" }: HttpBridgeOptions): BridgeClient {
   const base = bridgeUrl.replace(/\/+$/, "");
@@ -52,6 +53,7 @@ export function createHttpBridge({ bridgeUrl, autoReconnect, instanceId = "", to
   /** Counts setting changes and actions, so a reply that predates one is dropped. */
   let writes = 0;
   let stale = false;
+  let rate = IDLE_RATE;
 
   const emit = (event: BridgeEvent) => listeners.forEach((listener) => listener(event));
 
@@ -133,9 +135,12 @@ export function createHttpBridge({ bridgeUrl, autoReconnect, instanceId = "", to
   async function session(id: number) {
     let first = true;
     let attempts = 0;
-    let round = 0;
     let character: string | null = null;
     let sentConfig = "";
+    let readAt = { logs: -Infinity, data: -Infinity, config: -Infinity };
+    /** The menus' reads that are still on their way. */
+    let reading = Promise.resolve();
+    let busy = 0;
 
     const readConfig = async (changed: boolean) => {
       const before = writes;
@@ -143,6 +148,7 @@ export function createHttpBridge({ bridgeUrl, autoReconnect, instanceId = "", to
       if (id !== generation) return;
       if (before !== writes) {
         stale = true;
+        wake?.();
         return;
       }
       const config = formatConfig(raw);
@@ -161,25 +167,45 @@ export function createHttpBridge({ bridgeUrl, autoReconnect, instanceId = "", to
       if (raw !== null && id === generation) emit({ type: "log", entries: formatLogs(raw) });
     };
 
+    /** Fills the menus with whatever is due, or with everything that can have changed. */
+    const refresh = async (changed: boolean) => {
+      const now = performance.now();
+      const due = (what: keyof typeof readAt, every: number) => {
+        // A status can be a little early, and the next one may be a second away.
+        if (now - readAt[what] < every - 100) return false;
+        readAt[what] = now;
+        return true;
+      };
+      if (changed) readAt = { ...readAt, data: -Infinity, config: -Infinity };
+      busy += 1;
+      await Promise.allSettled([
+        due("logs", LOGS_EVERY_MS) && readLogs(),
+        due("data", DATA_EVERY_MS) && readData(),
+        due("config", CONFIG_EVERY_MS) && readConfig(changed),
+      ]);
+      busy -= 1;
+    };
+
     while (id === generation) {
+      const asked = performance.now();
       try {
         const status = formatStatus(await call("/status"));
         if (id !== generation) return;
         emit({ type: "status", status });
 
-        const changed = first || stale || status.character?.name !== character;
+        const name = status.character?.name ?? null;
+        const changed = first || stale || name !== character;
         stale = false;
-        character = status.character?.name ?? null;
+        character = name;
 
-        await Promise.all([
-          round % LOGS_EVERY === 0 && readLogs(),
-          (changed || round % DATA_EVERY === 0) && readData(),
-          (changed || round % CONFIG_EVERY === 0) && readConfig(changed),
-        ]);
-        if (id !== generation) return;
-        round += 1;
+        // One after the other, so an older answer never replaces a newer one. The
+        // status doesn't wait for them, or everyone on the map would stand still.
+        if (changed) reading = reading.then(() => refresh(true));
+        else if (!busy) reading = refresh(false);
 
         if (first) {
+          await reading;
+          if (id !== generation) return;
           emit({ type: "connection", state: "connected" });
           first = false;
           attempts = 0;
@@ -192,12 +218,16 @@ export function createHttpBridge({ bridgeUrl, autoReconnect, instanceId = "", to
         // Stay quietly disconnected while retrying, so the header doesn't flicker.
         attempts = Math.min(attempts + 1, 5);
         first = true;
-        round = 0;
+        readAt = { logs: -Infinity, data: -Infinity, config: -Infinity };
         await wait(Math.min(1_000 * 2 ** (attempts - 1), MAX_RETRY_DELAY_MS));
         continue;
       }
 
-      if (!stale) await wait(STATUS_EVERY_MS);
+      if (stale) continue;
+      // Without a character nothing moves, and nobody sees the map of a hidden window.
+      const every = 1_000 / (character === null || document.hidden ? IDLE_RATE : rate);
+      // A bot that needs longer than that still gets a moment to itself.
+      await wait(Math.max(every / 4, every - (performance.now() - asked)));
     }
   }
 
@@ -223,6 +253,12 @@ export function createHttpBridge({ bridgeUrl, autoReconnect, instanceId = "", to
       const query = new URLSearchParams();
       for (const [key, value] of Object.entries(filter)) query.set(key, String(value));
       return formatItems(await call<ItemPage>(`/items?${query}`, "GET"));
+    },
+
+    setRate(next) {
+      const faster = next > rate;
+      rate = next;
+      if (faster) wake?.();
     },
 
     pictures: createPictures(`${base} ${instanceId}`, (names) => call("/pictures", "POST", { names })),

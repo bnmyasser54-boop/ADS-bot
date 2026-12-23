@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -143,6 +144,8 @@ internal static class Program
     {
         using var request = new HttpRequestMessage(new HttpMethod(method), path);
         request.Headers.Add("X-Oasis-Instance-Id", Instance);
+        // The hub opens a new connection each time too.
+        request.Headers.ConnectionClose = true;
         if (token != null)
             request.Headers.Add("Authorization", $"Bearer {token}");
         if (body != null)
@@ -725,6 +728,15 @@ internal static class Checks
         Is("monster 105", "health", "0");
         Is("party 2", "name", "\"Alice\"");
         Program.Check("The HP of an unknown monster isn't made up", found["monster 104"]!.AsObject().ContainsKey("health") && found["monster 104"]["health"] == null);
+
+        // The hub can be set to ask thirty times a second while it shows a map.
+        const int Rounds = 60;
+        var clock = Stopwatch.StartNew();
+        for (var round = 0; round < Rounds; round++)
+            await Program.Get("status");
+        var each = clock.Elapsed.TotalMilliseconds / Rounds;
+        Console.WriteLine($"::notice title=Status for the map::{each:0.0} ms each");
+        Program.Check("A status is quick enough for the map", each < 1000.0 / 30, $"{each:0.0} ms each");
 
         var map = status["character"]?["map"];
         var position = status["character"]?["position"];

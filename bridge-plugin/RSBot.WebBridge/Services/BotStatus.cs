@@ -6,7 +6,7 @@ using RSBot.WebBridge.Protocol;
 
 namespace RSBot.WebBridge.Services;
 
-/// <summary>What the hub asks for every second.</summary>
+/// <summary>What the hub asks for the most, up to thirty times a second while it shows a map.</summary>
 internal static class BotStatus
 {
     /// <summary>The name of a region in the game's own language.</summary>

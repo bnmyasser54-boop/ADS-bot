@@ -1,11 +1,12 @@
 import { useId, type ReactNode } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
 
+import { NumberField } from "@/components/fields";
 import { Segmented } from "@/components/Segmented";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import type { HubSettings, UpdateSettings } from "@/hooks/use-settings";
+import { MAP_RATE, type HubSettings, type UpdateSettings } from "@/hooks/use-settings";
 import { setTheme, useTheme } from "@/hooks/use-theme";
 import { centerOf } from "@/lib/utils";
 
@@ -46,6 +47,21 @@ export function SettingsView({ settings, onChange, onManageConnection }: Setting
                 { value: "system", label: "System", icon: Monitor },
               ]}
               onChange={(next, element) => setTheme(next, centerOf(element))}
+            />
+          )}
+        </Row>
+        <Row
+          title="Map frames per second"
+          description="For the Dashboard and Map pages. Higher is smoother and uses more CPU."
+        >
+          {(id) => (
+            <NumberField
+              id={id}
+              label="Map frames per second"
+              value={settings.mapRate}
+              min={MAP_RATE.min}
+              max={MAP_RATE.max}
+              onChange={(mapRate) => onChange({ mapRate })}
             />
           )}
         </Row>

@@ -190,7 +190,7 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
   const mainRef = useRef<HTMLElement>(null);
 
   const { connection, error, status, config, data, logs, pending, lastRuns } = bridge;
-  const { run, updateConfig, act: sendAction, searchItems, pictures, connect: connectBridge } = bridge;
+  const { run, updateConfig, act: sendAction, searchItems, pictures, setRate, connect: connectBridge } = bridge;
   const confirmStop = account.confirmStop;
   const successToasts = account.successToasts;
   const running = status?.running ?? false;
@@ -200,6 +200,11 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
   useEffect(() => {
     onSummary({ connection, running });
   }, [connection, running, onSummary]);
+
+  // Everywhere else once a second is plenty.
+  const mapRate = account.mapRate;
+  const rate = view === "dashboard" || view === "map" ? mapRate : 1;
+  useEffect(() => setRate(rate), [setRate, rate]);
 
   /** Opens this account's own bot with its own bridge port and token. */
   const launchBot = useCallback(async () => {
@@ -279,8 +284,8 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
   );
 
   const bot = useMemo(
-    () => config && { config, running, characterName, update, act, searchItems, pictures },
-    [config, running, characterName, update, act, searchItems, pictures],
+    () => config && { config, running, characterName, update, act, searchItems, pictures, mapRate },
+    [config, running, characterName, update, act, searchItems, pictures, mapRate],
   );
 
   const manageConnection = useCallback(() => setConnectionOpen(true), []);
@@ -341,6 +346,7 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
                       pending={pending}
                       pictures={pictures}
                       animateMap={account.animateMap}
+                      mapRate={mapRate}
                       onRun={handleRun}
                       onConnect={connectBridge}
                       onManageConnection={manageConnection}

@@ -15,11 +15,12 @@ import { Segmented } from "@/components/Segmented";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useBot, useBotData, useBotStatus } from "@/hooks/use-bot";
-import type { EntityType } from "@/lib/bridge/data";
+import { useSlowly } from "@/hooks/use-slowly";
+import type { Entity, EntityType } from "@/lib/bridge/data";
 import { formatPosition } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const FILTERS: Option<EntityType | "all">[] = [
+const FILTERS: Option<Filter>[] = [
   { value: "monster", label: "Monsters" },
   { value: "player", label: "Players" },
   { value: "party", label: "Party" },
@@ -41,18 +42,22 @@ const TYPE_LABELS: Record<EntityType, string> = {
 /** There is no room for it while the list is a narrow column next to the map. */
 const TYPE_COLUMN = "@min-[43rem]/main:@max-[62rem]/main:hidden";
 
+type Filter = EntityType | "all";
+
+const matching = (entities: Entity[], filter: Filter) =>
+  entities.filter(({ type }) => filter === "all" || type === filter);
+
 export const MapMenu = memo(function MapMenu() {
   const [view, setView] = useState<"minimap" | "mesh">("minimap");
-  const [filter, setFilter] = useState<EntityType | "all">("all");
+  const [filter, setFilter] = useState<Filter>("all");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const { running, act } = useBot();
   const { walkScript, navMesh } = useBotData();
   const { character, trainingArea, entities } = useBotStatus();
 
-  const shown = useMemo(
-    () => entities.filter(({ type }) => filter === "all" || type === filter),
-    [entities, filter],
-  );
+  const listed = useSlowly(entities);
+
+  const shown = useMemo(() => matching(entities, filter), [entities, filter]);
   const selected = shown.find(({ id }) => id === selectedId);
 
   return (
@@ -121,47 +126,7 @@ export const MapMenu = memo(function MapMenu() {
           }
         >
           <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 max-md:max-h-80">
-            {shown.length ? (
-              <Table>
-                <thead>
-                  <tr>
-                    <Th>Name</Th>
-                    <Th className={TYPE_COLUMN}>Type</Th>
-                    <Th>Level</Th>
-                    <Th className="text-right">Position</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map(({ id, name, type, level, position }) => (
-                    <tr
-                      key={id}
-                      data-selected={id === selectedId || undefined}
-                      className="group relative text-[13px]"
-                    >
-                      <Td className="w-full py-1.5 whitespace-nowrap">
-                        <button
-                          type="button"
-                          aria-pressed={id === selectedId}
-                          onClick={() => setSelectedId(id === selectedId ? null : id)}
-                          className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50 focus-visible:after:ring-inset"
-                        >
-                          {name}
-                        </button>
-                      </Td>
-                      <Td className={cn("py-1.5 whitespace-nowrap text-muted-foreground", TYPE_COLUMN)}>
-                        {TYPE_LABELS[type]}
-                      </Td>
-                      <Td className="py-1.5 tabular-nums">{level || "–"}</Td>
-                      <Td className="py-1.5 text-right whitespace-nowrap tabular-nums">
-                        {formatPosition(position)}
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
-            ) : (
-              <EmptyNote>Nothing of this kind nearby.</EmptyNote>
-            )}
+            <NearbyList entities={listed} filter={filter} selectedId={selectedId} onSelect={setSelectedId} />
           </div>
           {selected && (
             <div className="mt-2.5 flex items-center justify-between gap-3 border-t pt-2.5">
@@ -188,5 +153,49 @@ export const MapMenu = memo(function MapMenu() {
         </Panel>
       </div>
     </div>
+  );
+});
+
+interface NearbyListProps {
+  entities: Entity[];
+  filter: Filter;
+  selectedId: number | null;
+  onSelect: (id: number | null) => void;
+}
+
+const NearbyList = memo(function NearbyList({ entities, filter, selectedId, onSelect }: NearbyListProps) {
+  const shown = useMemo(() => matching(entities, filter), [entities, filter]);
+  if (!shown.length) return <EmptyNote>Nothing of this kind nearby.</EmptyNote>;
+
+  return (
+    <Table>
+      <thead>
+        <tr>
+          <Th>Name</Th>
+          <Th className={TYPE_COLUMN}>Type</Th>
+          <Th>Level</Th>
+          <Th className="text-right">Position</Th>
+        </tr>
+      </thead>
+      <tbody>
+        {shown.map(({ id, name, type, level, position }) => (
+          <tr key={id} data-selected={id === selectedId || undefined} className="group relative text-[13px]">
+            <Td className="w-full py-1.5 whitespace-nowrap">
+              <button
+                type="button"
+                aria-pressed={id === selectedId}
+                onClick={() => onSelect(id === selectedId ? null : id)}
+                className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50 focus-visible:after:ring-inset"
+              >
+                {name}
+              </button>
+            </Td>
+            <Td className={cn("py-1.5 whitespace-nowrap text-muted-foreground", TYPE_COLUMN)}>{TYPE_LABELS[type]}</Td>
+            <Td className="py-1.5 tabular-nums">{level || "–"}</Td>
+            <Td className="py-1.5 text-right whitespace-nowrap tabular-nums">{formatPosition(position)}</Td>
+          </tr>
+        ))}
+      </tbody>
+    </Table>
   );
 });

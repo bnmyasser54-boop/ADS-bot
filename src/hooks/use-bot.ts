@@ -21,6 +21,8 @@ export interface Bot {
   searchItems: (filter: ItemFilter) => Promise<ItemPage>;
   /** The game's icons and map. Components use GameIcon and useTiles for them. */
   pictures: Pictures;
+  /** From the hub's settings: how many times a second the map gets new positions. */
+  mapRate: number;
 }
 
 export const BotContext = createContext<Bot | null>(null);

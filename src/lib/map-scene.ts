@@ -2,6 +2,7 @@ import type { Entity } from "@/lib/bridge/data";
 import type { Pictures } from "@/lib/bridge/pictures";
 import type { GameMap, Position, TrainingArea } from "@/lib/bridge/types";
 import { distanceBetween } from "@/lib/format";
+import { ease, nextMove, TELEPORT } from "@/lib/glide";
 import { SECTOR, tilesWithin } from "@/lib/map-tiles";
 
 /**
@@ -28,6 +29,8 @@ export interface MapState {
   buffing: boolean;
   /** False jumps straight to each new state and never loops. */
   animated: boolean;
+  /** How many times a second there are new positions. */
+  rate: number;
 }
 
 export interface MapPalette {
@@ -70,14 +73,9 @@ const TRAIL_LENGTH = 44;
 const EDGE_MARGIN = 20;
 const TAU = Math.PI * 2;
 
-// Milliseconds between redraws while only wind and walking are going on. Both
-// move a pixel or so per step at these rates. Transitions get every frame.
+// Milliseconds between redraws while only the wind moves, a pixel or so at a
+// time. Transitions get every frame. See glide.ts for the actors.
 const GROUND_INTERVAL = 150;
-const ACTORS_INTERVAL = 40;
-
-/** Frame-rate independent easing toward a target. */
-const ease = (from: number, to: number, rate: number, seconds: number) =>
-  to + (from - to) * Math.exp(-rate * seconds);
 
 const smoothstep = (low: number, high: number, value: number) => {
   const t = Math.min(1, Math.max(0, (value - low) / (high - low)));
@@ -105,6 +103,7 @@ export class MapScene {
     running: false,
     buffing: false,
     animated: true,
+    rate: 1,
   };
 
   // What is on screen right now. Eases toward `state`.
@@ -242,8 +241,9 @@ export class MapScene {
     this.drawActors();
 
     if (pace === "fast") this.requestFrame();
-    // Wait a little less than the interval, since the next frame adds its own.
-    else if (pace === "slow") this.timer = setTimeout(this.requestFrame, ACTORS_INTERVAL - 10);
+    else if (pace === "slow") {
+      this.timer = setTimeout(this.requestFrame, nextMove(this.state.rate));
+    }
   };
 
   /** Moves everything a little closer to `state` and says how busy that was. */
@@ -321,7 +321,7 @@ export class MapScene {
       this.trail = [];
       return false;
     }
-    if (!this.player || distanceBetween(this.player, position) > 60) {
+    if (!this.player || distanceBetween(this.player, position) > TELEPORT) {
       // First sighting, or a teleport.
       this.player = { x: position.x, y: position.y };
       this.trail = [];
@@ -336,8 +336,10 @@ export class MapScene {
     const turn = wrap(target - this.heading + Math.PI, TAU) - Math.PI;
     if (gap > 0.25) this.heading += turn * (1 - Math.exp(-9 * seconds));
 
-    this.player.x = ease(this.player.x, position.x, 6.5, seconds);
-    this.player.y = ease(this.player.y, position.y, 6.5, seconds);
+    // About one update behind, so everyone keeps moving until the next one.
+    const pace = Math.max(6.5, this.state.rate);
+    this.player.x = ease(this.player.x, position.x, pace, seconds);
+    this.player.y = ease(this.player.y, position.y, pace, seconds);
 
     const tail = this.trail[this.trail.length - 1];
     if (!tail || distanceBetween(tail, this.player) > 0.9) {
@@ -349,6 +351,7 @@ export class MapScene {
 
   private followNeighbors(seconds: number) {
     this.meetNeighbors();
+    const pace = Math.max(4, this.state.rate);
     let moving = false;
     for (const [id, neighbor] of this.neighbors) {
       const { entity, gone } = neighbor;
@@ -360,8 +363,8 @@ export class MapScene {
       }
       if (gone && !neighbor.shown) this.neighbors.delete(id);
       if (distanceBetween(neighbor, entity.position) > 0.03) {
-        neighbor.x = ease(neighbor.x, entity.position.x, 4, seconds);
-        neighbor.y = ease(neighbor.y, entity.position.y, 4, seconds);
+        neighbor.x = ease(neighbor.x, entity.position.x, pace, seconds);
+        neighbor.y = ease(neighbor.y, entity.position.y, pace, seconds);
         moving = true;
       }
     }
@@ -373,7 +376,7 @@ export class MapScene {
     for (const neighbor of this.neighbors.values()) neighbor.gone = true;
     for (const entity of this.state.nearby) {
       const known = this.neighbors.get(entity.id);
-      if (known && distanceBetween(known, entity.position) < 60) {
+      if (known && distanceBetween(known, entity.position) < TELEPORT) {
         known.entity = entity;
         known.gone = false;
       } else {

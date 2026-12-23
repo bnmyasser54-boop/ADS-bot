@@ -1,11 +1,13 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type PointerEvent } from "react";
 import { LocateFixed, Minus, Plus } from "lucide-react";
+import { useReducedMotion } from "motion/react";
 
 import { Button } from "@/components/ui/button";
 import { useBot } from "@/hooks/use-bot";
 import { useTiles } from "@/hooks/use-pictures";
 import type { Entity, NavMesh } from "@/lib/bridge/data";
 import type { GameMap, Position, TrainingArea } from "@/lib/bridge/types";
+import { Glider } from "@/lib/glide";
 import { SECTOR } from "@/lib/map-tiles";
 import { cn } from "@/lib/utils";
 
@@ -66,7 +68,12 @@ export function WorldMap({
   const center = mesh
     ? { x: player.x + offset.x, y: player.y + offset.y }
     : { x: player.x, y: player.y };
-  const tiles = useTiles(useBot().pictures, map, center, span / 2 + 8);
+  const { pictures, mapRate } = useBot();
+  const [glider] = useState(() => new Glider());
+  glider.rate = mapRate;
+  // While looking around, the view has to stay under the pointer.
+  glider.still = useReducedMotion() === true || mesh !== null;
+  const tiles = useTiles(pictures, map, center, span / 2 + 8);
   const moved = offset.x !== 0 || offset.y !== 0;
 
   useLayoutEffect(() => {
@@ -105,8 +112,6 @@ export function WorldMap({
     });
   }
 
-  const at = ({ x, y }: Position) => ({ transform: `translate(${x}px, ${-y}px)` });
-
   return (
     <div className="relative size-full overflow-hidden rounded-lg border bg-(image:--map-ground)">
       <svg
@@ -116,7 +121,8 @@ export function WorldMap({
         viewBox={`${-span / 2} ${-span / 2} ${span} ${span}`}
         preserveAspectRatio="xMidYMid slice"
         className={cn(
-          "absolute inset-0 size-full touch-none select-none",
+          // On a layer of its own, or the page behind it is painted again for every step.
+          "absolute inset-0 size-full touch-none will-change-transform select-none",
           mesh ? "cursor-grab active:cursor-grabbing" : onWalk && "cursor-crosshair",
         )}
         onClick={(event) => {
@@ -150,12 +156,7 @@ export function WorldMap({
           </pattern>
         </defs>
 
-        <g
-          style={{
-            transform: `translate(${-center.x}px, ${center.y}px)`,
-            transition: mesh ? undefined : "transform 220ms linear",
-          }}
-        >
+        <Moving glider={glider} at={{ x: -center.x, y: -center.y }}>
           {tiles.map(({ name, source, x, y }) => (
             <image
               key={name}
@@ -226,9 +227,10 @@ export function WorldMap({
             entities.map((entity) => {
               const selected = entity.id === selectedId;
               return (
-                <g
+                <Moving
                   key={entity.id}
-                  style={{ ...at(entity.position), transition: "transform 1s linear" }}
+                  glider={glider}
+                  at={entity.position}
                   className="cursor-pointer"
                   onClick={(event) => {
                     event.stopPropagation();
@@ -255,11 +257,11 @@ export function WorldMap({
                       {entity.name}
                     </Name>
                   )}
-                </g>
+                </Moving>
               );
             })}
 
-          <g style={{ ...at(player), transition: "transform 220ms linear" }}>
+          <Moving glider={glider} at={player}>
             <circle r={pixel * 11} fill="var(--map-marker)" fillOpacity={0.18} />
             <circle
               r={pixel * 5.5}
@@ -268,8 +270,8 @@ export function WorldMap({
               strokeWidth={pixel * 2}
             />
             {!mesh && <Name pixel={pixel}>{playerName}</Name>}
-          </g>
-        </g>
+          </Moving>
+        </Moving>
       </svg>
 
       <div className="absolute right-2.5 bottom-2.5 flex gap-1.5">
@@ -313,6 +315,18 @@ export function WorldMap({
 }
 
 const limitZoom = (zoom: number) => Math.min(SPANS.length - 1, Math.max(0, zoom));
+
+/** A group that walks to where it belongs instead of jumping there. */
+function Moving({ glider, at, ...props }: { glider: Glider; at: Position } & ComponentProps<"g">) {
+  const ref = useRef<SVGGElement>(null);
+  const { x, y } = at;
+  useLayoutEffect(() => glider.send(ref.current!, { x, y }), [glider, x, y]);
+  useLayoutEffect(() => {
+    const element = ref.current!;
+    return () => glider.forget(element);
+  }, [glider]);
+  return <g ref={ref} {...props} />;
+}
 
 /** Shape as well as color, so types can be told apart without either. */
 function Mark({ entity, pixel }: { entity: Entity; pixel: number }) {

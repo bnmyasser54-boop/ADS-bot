@@ -166,6 +166,7 @@ export function ToggleRow({
 /* ----------------------------------------------------------------- numbers */
 
 interface NumberFieldProps {
+  id?: string;
   label: string;
   value: number;
   min: number;
@@ -175,7 +176,7 @@ interface NumberFieldProps {
 }
 
 /** Type, press the arrow keys, or use the buttons. Applies on Enter or when you leave it. */
-export function NumberField({ label, value, min, max, onChange, className }: NumberFieldProps) {
+export function NumberField({ id, label, value, min, max, onChange, className }: NumberFieldProps) {
   const [draft, setDraft] = useState<string | null>(null);
 
   function apply(next: number) {
@@ -208,6 +209,7 @@ export function NumberField({ label, value, min, max, onChange, className }: Num
         <Minus className="size-3.5" />
       </button>
       <input
+        id={id}
         type="text"
         inputMode="numeric"
         role="spinbutton"

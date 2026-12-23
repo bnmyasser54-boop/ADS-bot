@@ -21,6 +21,8 @@ interface TrainingMapProps {
   buffing: boolean;
   /** From settings. The system's reduced motion preference also turns it off. */
   animate: boolean;
+  /** How many times a second there are new positions. */
+  rate: number;
 }
 
 function readPalette(): MapPalette {
@@ -62,6 +64,7 @@ export function TrainingMap({
   running,
   buffing,
   animate,
+  rate,
 }: TrainingMapProps) {
   const groundRef = useRef<HTMLCanvasElement>(null);
   const actorsRef = useRef<HTMLCanvasElement>(null);
@@ -116,8 +119,9 @@ export function TrainingMap({
       running,
       buffing,
       animated,
+      rate,
     });
-  }, [pictures, position, trainingArea, map, nearby, running, buffing, animated]);
+  }, [pictures, position, trainingArea, map, nearby, running, buffing, animated, rate]);
 
   const distance =
     position && trainingArea ? Math.round(distanceBetween(position, trainingArea)) : null;

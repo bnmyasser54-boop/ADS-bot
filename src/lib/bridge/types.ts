@@ -106,6 +106,8 @@ export interface BridgeClient {
   act(action: BotAction): Promise<CommandResult>;
   searchItems(filter: ItemFilter): Promise<ItemPage>;
   pictures: Pictures;
+  /** How many times a second to ask where everything is. */
+  setRate(perSecond: number): void;
   /** Returns an unsubscribe function. */
   subscribe(listener: BridgeListener): () => void;
 }

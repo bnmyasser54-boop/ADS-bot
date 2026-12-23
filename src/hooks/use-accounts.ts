@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import type { HubSettings } from "@/hooks/use-settings";
+import { MAP_RATE, type HubSettings } from "@/hooks/use-settings";
 
 /**
  * One bot account. The bridge settings are the account's own: the hub hands
@@ -91,6 +91,7 @@ export function freshAccount(accounts: Account[], name?: string): Account {
     confirmStop: false,
     successToasts: true,
     animateMap: true,
+    mapRate: MAP_RATE.normal,
     botPath: "",
     botArgs: "",
   };
@@ -115,6 +116,10 @@ function normalise(value: unknown): Account | null {
     confirmStop: flag(stored.confirmStop, base.confirmStop),
     successToasts: flag(stored.successToasts, base.successToasts),
     animateMap: flag(stored.animateMap, base.animateMap),
+    mapRate:
+      typeof stored.mapRate === "number" && stored.mapRate >= MAP_RATE.min && stored.mapRate <= MAP_RATE.max
+        ? stored.mapRate
+        : base.mapRate,
     botPath: text(stored.botPath),
     botArgs: text(stored.botArgs),
   };
