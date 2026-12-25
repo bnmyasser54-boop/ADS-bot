@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { MAP_RATE, type HubSettings } from "@/hooks/use-settings";
+import { GAME_VIEW, MAP_RATE, type HubSettings } from "@/hooks/use-settings";
 
 /**
  * One bot account. The bridge settings are the account's own: the hub hands
@@ -92,9 +92,17 @@ export function freshAccount(accounts: Account[], name?: string): Account {
     successToasts: true,
     animateMap: true,
     mapRate: MAP_RATE.normal,
+    nativeGameView: true,
+    gameViewWidth: GAME_VIEW.defaultWidth,
+    gameViewHeight: GAME_VIEW.defaultHeight,
     botPath: "",
     botArgs: "",
   };
+}
+
+function dimension(value: unknown, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(GAME_VIEW.max, Math.max(GAME_VIEW.min, Math.round(value)));
 }
 
 function normalise(value: unknown): Account | null {
@@ -120,6 +128,9 @@ function normalise(value: unknown): Account | null {
       typeof stored.mapRate === "number" && stored.mapRate >= MAP_RATE.min && stored.mapRate <= MAP_RATE.max
         ? stored.mapRate
         : base.mapRate,
+    nativeGameView: flag(stored.nativeGameView, base.nativeGameView),
+    gameViewWidth: dimension(stored.gameViewWidth, base.gameViewWidth),
+    gameViewHeight: dimension(stored.gameViewHeight, base.gameViewHeight),
     botPath: text(stored.botPath),
     botArgs: text(stored.botArgs),
   };

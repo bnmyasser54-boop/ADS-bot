@@ -11,6 +11,10 @@ interface GamePanelProps {
   client: ClientState | null;
   /** A dialog or another account is in front; don't leave a native window over it. */
   suspended: boolean;
+  /** Keep the requested frame size instead of filling the panel. */
+  nativeView: boolean;
+  nativeWidth: number;
+  nativeHeight: number;
 }
 
 interface Rect {
@@ -23,7 +27,7 @@ interface Rect {
 const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 /** The native game window, positioned over this element by the desktop app. */
-export function GamePanel({ client, suspended }: GamePanelProps) {
+export function GamePanel({ client, suspended, nativeView, nativeWidth, nativeHeight }: GamePanelProps) {
   const area = useRef<HTMLDivElement>(null);
   const [windows, setWindows] = useState(false);
   const [embedded, setEmbedded] = useState(false);
@@ -78,7 +82,14 @@ export function GamePanel({ client, suspended }: GamePanelProps) {
       starting = (async () => {
         const bounds = rect();
         if (!bounds || disposed) return;
-        await gameWindowCall("embed_game_window", { window: handle, processId, ...bounds });
+        await gameWindowCall("embed_game_window", {
+          window: handle,
+          processId,
+          ...bounds,
+          nativeView,
+          nativeWidth,
+          nativeHeight,
+        });
         if (!disposed) {
           embeddedHere = true;
           setEmbedded(true);
@@ -98,7 +109,13 @@ export function GamePanel({ client, suspended }: GamePanelProps) {
       if (!embeddedHere) return embed();
       const bounds = rect();
       if (!bounds || disposed) return;
-      await gameWindowCall("move_game_window", { window: handle, ...bounds });
+      await gameWindowCall("move_game_window", {
+        window: handle,
+        ...bounds,
+        nativeView,
+        nativeWidth,
+        nativeHeight,
+      });
     };
 
     const schedule = () => {
@@ -141,7 +158,7 @@ export function GamePanel({ client, suspended }: GamePanelProps) {
       unlisten.forEach((stop) => stop());
       hideGameWindow(handle);
     };
-  }, [canEmbed, handle, processId, attempt]);
+  }, [canEmbed, handle, processId, attempt, nativeView, nativeWidth, nativeHeight]);
 
   const focus = async () => {
     if (!handle) return;

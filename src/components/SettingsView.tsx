@@ -6,7 +6,7 @@ import { Segmented } from "@/components/Segmented";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import { MAP_RATE, type HubSettings, type UpdateSettings } from "@/hooks/use-settings";
+import { GAME_VIEW, MAP_RATE, type HubSettings, type UpdateSettings } from "@/hooks/use-settings";
 import { setTheme, useTheme } from "@/hooks/use-theme";
 import { centerOf } from "@/lib/utils";
 
@@ -77,6 +77,55 @@ export function SettingsView({ settings, onChange, onManageConnection }: Setting
             />
           )}
         </Row>
+      </Section>
+
+      <Section title="Game view">
+        <Row
+          title="Native-size view"
+          description="Keep the entered frame size. Use black bars around it, or crop it when the panel is smaller; never stretch it."
+        >
+          {(id) => (
+            <Switch
+              id={id}
+              checked={settings.nativeGameView}
+              onCheckedChange={(nativeGameView) => onChange({ nativeGameView })}
+            />
+          )}
+        </Row>
+        {settings.nativeGameView && (
+          <>
+            <Row
+              title="Frame width"
+              description="Embedded frame width in Hub pixels. This does not change Silkroad's Option/Video resolution."
+            >
+              {(id) => (
+                <NumberField
+                  id={id}
+                  label="Frame width"
+                  value={settings.gameViewWidth}
+                  min={GAME_VIEW.min}
+                  max={GAME_VIEW.max}
+                  onChange={(gameViewWidth) => onChange({ gameViewWidth })}
+                />
+              )}
+            </Row>
+            <Row
+              title="Frame height"
+              description="Use the same entered size as the game's own client when matching the view."
+            >
+              {(id) => (
+                <NumberField
+                  id={id}
+                  label="Frame height"
+                  value={settings.gameViewHeight}
+                  min={GAME_VIEW.min}
+                  max={GAME_VIEW.max}
+                  onChange={(gameViewHeight) => onChange({ gameViewHeight })}
+                />
+              )}
+            </Row>
+          </>
+        )}
       </Section>
 
       <Section title="Commands">

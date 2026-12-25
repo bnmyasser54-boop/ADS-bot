@@ -25,6 +25,9 @@ interface ActionsViewProps {
   onRun: (command: BotCommand) => void;
   client: ClientState | null;
   suspended: boolean;
+  nativeGameView: boolean;
+  gameViewWidth: number;
+  gameViewHeight: number;
 }
 
 const VARIANTS = {
@@ -50,7 +53,13 @@ export function ActionsView(props: ActionsViewProps) {
         </Button>
       </div>
       {tab === "game" ? (
-        <GamePanel client={props.client} suspended={props.suspended} />
+        <GamePanel
+          client={props.client}
+          suspended={props.suspended}
+          nativeView={props.nativeGameView}
+          nativeWidth={props.gameViewWidth}
+          nativeHeight={props.gameViewHeight}
+        />
       ) : (
         <CommandList {...props} />
       )}

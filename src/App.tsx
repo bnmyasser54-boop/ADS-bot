@@ -369,6 +369,9 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
                       onRun={handleRun}
                       client={data?.client ?? null}
                       suspended={connectionOpen || stopOpen || suspendGame}
+                      nativeGameView={account.nativeGameView}
+                      gameViewWidth={account.gameViewWidth}
+                      gameViewHeight={account.gameViewHeight}
                     />
                   )}
                   {Menu && (
