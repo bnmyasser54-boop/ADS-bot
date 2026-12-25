@@ -11,6 +11,7 @@ mod imp {
     use std::sync::{Mutex, MutexGuard, OnceLock};
 
     type Hwnd = isize;
+    type WindowEnumCallback = unsafe extern "system" fn(Hwnd, isize) -> i32;
 
     #[repr(C)]
     #[derive(Clone, Copy, Default)]
@@ -19,6 +20,13 @@ mod imp {
         top: i32,
         right: i32,
         bottom: i32,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Point {
+        x: i32,
+        y: i32,
     }
 
     const GWL_STYLE: i32 = -16;
@@ -42,12 +50,17 @@ mod imp {
     const WS_EX_LAYERED: u32 = 0x0008_0000;
     const WS_EX_NOREDIRECTIONBITMAP: u32 = 0x0020_0000;
 
+    const GW_OWNER: u32 = 4;
     const GW_HWNDNEXT: u32 = 2;
     const GW_CHILD: u32 = 5;
+    const GA_ROOT: u32 = 2;
 
     const SW_HIDE: i32 = 0;
     const SW_SHOWNOACTIVATE: i32 = 4;
     const SW_SHOW: i32 = 5;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOZORDER: u32 = 0x0004;
     const SWP_NOACTIVATE: u32 = 0x0010;
     const SWP_FRAMECHANGED: u32 = 0x0020;
     const HWND_TOP: Hwnd = 0;
@@ -59,6 +72,8 @@ mod imp {
         fn SetWindowLongPtrW(window: Hwnd, index: i32, value: isize) -> isize;
         fn GetParent(window: Hwnd) -> Hwnd;
         fn SetParent(window: Hwnd, parent: Hwnd) -> Hwnd;
+        fn GetAncestor(window: Hwnd, flags: u32) -> Hwnd;
+        fn WindowFromPoint(point: Point) -> Hwnd;
         fn IsWindow(window: Hwnd) -> i32;
         fn IsWindowVisible(window: Hwnd) -> i32;
         fn GetWindowThreadProcessId(window: Hwnd, process_id: *mut u32) -> u32;
@@ -78,6 +93,12 @@ mod imp {
         fn GetFocus() -> Hwnd;
         fn GetClassNameW(window: Hwnd, class_name: *mut u16, max_count: i32) -> i32;
         fn GetWindow(window: Hwnd, command: u32) -> Hwnd;
+        fn EnumWindows(callback: WindowEnumCallback, data: isize) -> i32;
+        fn EnumChildWindows(
+            parent: Hwnd,
+            callback: WindowEnumCallback,
+            data: isize,
+        ) -> i32;
         fn GetCurrentThreadId() -> u32;
         fn GetDpiForWindow(window: Hwnd) -> u32;
         fn GetClientRect(window: Hwnd, rect: *mut Rect) -> i32;
@@ -150,6 +171,10 @@ mod imp {
         }
     }
 
+    fn owner(window: Hwnd) -> Hwnd {
+        unsafe { GetWindow(window, GW_OWNER) }
+    }
+
     fn describe_window(window: Hwnd) -> String {
         let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32;
         let exstyle = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
@@ -167,10 +192,11 @@ mod imp {
             "top-level/other"
         };
         format!(
-            "hwnd=0x{:x} class={} parent=0x{:x} pid={} thread={} mode={} rect={} client={} dpi={} visible={} style-visible={} style=0x{:08x} exstyle=0x{:08x}",
+            "hwnd=0x{:x} class={} parent=0x{:x} owner=0x{:x} pid={} thread={} mode={} rect={} client={} dpi={} visible={} style-visible={} style=0x{:08x} exstyle=0x{:08x}",
             window as usize,
             class_name(window),
             unsafe { GetParent(window) } as usize,
+            owner(window) as usize,
             process_id,
             thread_id,
             mode,
@@ -196,6 +222,85 @@ mod imp {
         result
     }
 
+    fn set_required_style(window: Hwnd, style: u32, required: u32, what: &str) -> Result<(), String> {
+        unsafe {
+            SetWindowLongPtrW(window, GWL_STYLE, style as isize);
+            if SetWindowPos(
+                window,
+                0,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            ) == 0
+            {
+                return Err(failure(what));
+            }
+        }
+        let actual = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32;
+        if actual & required != required {
+            return Err(format!("{what} (actual style=0x{actual:08x})"));
+        }
+        Ok(())
+    }
+
+    /// wry creates WRY_WEBVIEW without WS_CLIPSIBLINGS. Without it, a
+    /// full-window WebView2 paint can cover a native child even when the child
+    /// is first in the Win32 z-order. The Hub host also needs WS_CLIPCHILDREN so
+    /// its own erase/paint cannot cover either child. These calls deliberately
+    /// preserve position, size, and z-order.
+    fn ensure_clip_styles(host: Hwnd) -> Result<(), String> {
+        let host_style = unsafe { GetWindowLongPtrW(host, GWL_STYLE) } as u32;
+        if host_style & WS_CLIPCHILDREN == 0 {
+            set_required_style(
+                host,
+                host_style | WS_CLIPCHILDREN,
+                WS_CLIPCHILDREN,
+                "Couldn't enable clipping for the Hub's children",
+            )?;
+        }
+        for child in child_z_order(host) {
+            if class_name(child) == "WRY_WEBVIEW" {
+                let style = unsafe { GetWindowLongPtrW(child, GWL_STYLE) } as u32;
+                if style & WS_CLIPSIBLINGS == 0 {
+                    set_required_style(
+                        child,
+                        style | WS_CLIPSIBLINGS,
+                        WS_CLIPSIBLINGS,
+                        "Couldn't enable WebView2 sibling clipping",
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    struct ProcessWindowSearch {
+        process_id: u32,
+        windows: Vec<Hwnd>,
+    }
+
+    unsafe extern "system" fn collect_process_window(window: Hwnd, data: isize) -> i32 {
+        let search = unsafe { &mut *(data as *mut ProcessWindowSearch) };
+        let mut process_id = 0;
+        unsafe { GetWindowThreadProcessId(window, &mut process_id) };
+        if process_id == search.process_id {
+            search.windows.push(window);
+        }
+        1
+    }
+
+    unsafe extern "system" fn collect_top_level_window(window: Hwnd, data: isize) -> i32 {
+        unsafe {
+            collect_process_window(window, data);
+            // EnumChildWindows includes descendants, which is important when
+            // Silkroad renders into a child rather than its main HWND.
+            EnumChildWindows(window, collect_process_window, data);
+        }
+        1
+    }
+
     pub fn diagnostics(host: Hwnd, client: Hwnd, scale: f64) -> Result<String, String> {
         if unsafe { IsWindow(host) } == 0 || unsafe { IsWindow(client) } == 0 {
             return Err("The hub or game window isn't open anymore.".into());
@@ -218,12 +323,14 @@ mod imp {
             };
             let _ = writeln!(
                 output,
-                "  {index}: hwnd=0x{:x} class={} parent=0x{:x} visible={} rect={}{}",
+                "  {index}: hwnd=0x{:x} class={} parent=0x{:x} visible={} rect={} style=0x{:08x} exstyle=0x{:08x}{}",
                 *child as usize,
                 class,
                 unsafe { GetParent(*child) } as usize,
                 unsafe { IsWindowVisible(*child) } != 0,
                 window_rect(*child),
+                unsafe { GetWindowLongPtrW(*child, GWL_STYLE) } as u32,
+                unsafe { GetWindowLongPtrW(*child, GWL_EXSTYLE) } as u32,
                 role,
             );
         }
@@ -241,6 +348,67 @@ mod imp {
             unsafe { GetWindowLongPtrW(client, GWL_EXSTYLE) } as u32 & WS_EX_LAYERED != 0,
             unsafe { GetWindowLongPtrW(client, GWL_EXSTYLE) } as u32 & WS_EX_NOREDIRECTIONBITMAP != 0,
         );
+
+        // A direct-child z-order does not describe WebView2's DirectComposition
+        // surface. Record what Windows hit-tests at the game's center, plus all
+        // top-level windows in the game process, so the next runtime report can
+        // distinguish an occluder from Silkroad's own renderer.
+        let mut game_rect = Rect::default();
+        if unsafe { GetWindowRect(client, &mut game_rect) } != 0 {
+            let center = Point {
+                x: (game_rect.left + game_rect.right) / 2,
+                y: (game_rect.top + game_rect.bottom) / 2,
+            };
+            let hit = unsafe { WindowFromPoint(center) };
+            let _ = writeln!(
+                output,
+                "hit-test at game center ({},{}): hwnd=0x{:x} class={} pid={} game={} root=0x{:x}",
+                center.x,
+                center.y,
+                hit as usize,
+                class_name(hit),
+                {
+                    let mut pid = 0;
+                    unsafe { GetWindowThreadProcessId(hit, &mut pid) };
+                    pid
+                },
+                hit == client,
+                unsafe { GetAncestor(hit, GA_ROOT) } as usize,
+            );
+        }
+
+        let mut process_id = 0;
+        unsafe { GetWindowThreadProcessId(client, &mut process_id) };
+        let mut search = ProcessWindowSearch {
+            process_id,
+            windows: Vec::new(),
+        };
+        unsafe {
+            EnumWindows(collect_top_level_window, &mut search as *mut _ as isize);
+        }
+        let mut process_windows = search.windows;
+        process_windows.sort_unstable();
+        process_windows.dedup();
+        let _ = writeln!(
+            output,
+            "game process windows including descendants ({}):",
+            process_windows.len()
+        );
+        for window in process_windows {
+            let role = if window == client {
+                " GAME"
+            } else {
+                ""
+            };
+            let _ = writeln!(
+                output,
+                "  hwnd=0x{:x} class={}{} {}",
+                window as usize,
+                class_name(window),
+                role,
+                describe_window(window),
+            );
+        }
         Ok(output)
     }
 
@@ -408,7 +576,9 @@ mod imp {
         }
         let embedded = map.get(&client).copied().expect("the window was just saved");
 
-        let result = make_child(client, host).and_then(|()| set_rect(client, rect, true));
+        let result = make_child(client, host)
+            .and_then(|()| ensure_clip_styles(host))
+            .and_then(|()| set_rect(client, rect, true));
         if let Err(error) = result {
             restore_one(client, embedded);
             map.remove(&client);
@@ -451,7 +621,8 @@ mod imp {
             return Ok(());
         }
         let rect = scaled_rect(x, y, width, height, scale)?;
-        set_rect(client, rect, unsafe { IsWindowVisible(client) } != 0)
+        ensure_clip_styles(embedded.host)
+            .and_then(|()| set_rect(client, rect, unsafe { IsWindowVisible(client) } != 0))
     }
 
     pub fn hide(client: Hwnd) {
