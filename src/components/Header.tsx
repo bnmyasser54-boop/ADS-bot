@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Loader2, Plug, Rocket, Unplug } from "lucide-react";
+import { Activity, Check, Loader2, MousePointer2, Plug, Rocket, Unplug } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { CommandButton } from "@/components/CommandButton";
@@ -7,6 +7,13 @@ import { OasisLogo } from "@/components/OasisLogo";
 import { StatusDot, type DotTone } from "@/components/StatusDot";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useNow } from "@/hooks/use-now";
 import type { BotCommand, ConnectionState, HubStatus } from "@/lib/bridge/types";
 import { getAvailability } from "@/lib/commands";
@@ -20,6 +27,14 @@ const CONNECTION: Record<ConnectionState, { label: string; tone: DotTone }> = {
   disconnected: { label: "Disconnected", tone: "off" },
 };
 
+export interface GameHeaderControls {
+  handle: string | null;
+  embedded: boolean;
+  diagnostics: string | null;
+  onFocus: () => void;
+  onNativeStatus: () => void;
+}
+
 interface HeaderProps {
   view: View;
   connection: ConnectionState;
@@ -32,6 +47,9 @@ interface HeaderProps {
   /** Present when the account's bot program can be opened from here. */
   onLaunch?: () => void;
   launching?: boolean;
+  gameControls?: GameHeaderControls;
+  nativeStatusOpen?: boolean;
+  onNativeStatusOpenChange?: (open: boolean) => void;
 }
 
 export function Header({
@@ -44,11 +62,16 @@ export function Header({
   onManageConnection,
   onLaunch,
   launching = false,
+  gameControls,
+  nativeStatusOpen = false,
+  onNativeStatusOpenChange,
 }: HeaderProps) {
   const { label, tone } = CONNECTION[connection];
   const PlugIcon = connection === "disconnected" ? Unplug : Plug;
   // Those two have start and stop buttons of their own.
   const showRunControl = view !== "dashboard" && view !== "actions";
+  const showGameControls = view === "actions" && gameControls !== undefined;
+  const compactConnection = showRunControl || showGameControls;
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 max-md:px-3">
@@ -76,6 +99,33 @@ export function Header({
         {showRunControl && (
           <RunControl connection={connection} status={status} pending={pending} onRun={onRun} />
         )}
+        {showGameControls && gameControls && (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={gameControls.onNativeStatus}
+              disabled={!gameControls.handle}
+              aria-label="Native status"
+              title="Inspect the embedded native window"
+              className="gap-2 max-sm:px-2"
+            >
+              <Activity />
+              <span className="max-xl:hidden">Native status</span>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={gameControls.onFocus}
+              disabled={!gameControls.embedded}
+              aria-label="Focus game"
+              className="gap-2 max-sm:px-2"
+            >
+              <MousePointer2 />
+              <span className="max-xl:hidden">Focus game</span>
+            </Button>
+          </>
+        )}
         <Button
           variant="ghost"
           onClick={onManageConnection}
@@ -83,11 +133,27 @@ export function Header({
           className="gap-2.5 px-3 text-foreground max-sm:px-2"
         >
           <StatusDot tone={tone} />
-          {showRunControl && <PlugIcon className="sm:hidden" />}
-          <span className={cn(showRunControl && "max-sm:hidden")}>{label}</span>
+          {compactConnection && <PlugIcon className="sm:hidden" />}
+          <span className={cn(compactConnection && "max-sm:hidden")}>{label}</span>
         </Button>
         <ThemeToggle />
       </div>
+
+      {gameControls && onNativeStatusOpenChange && (
+        <Dialog open={nativeStatusOpen} onOpenChange={onNativeStatusOpenChange}>
+          <DialogContent className="sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Native status</DialogTitle>
+              <DialogDescription>
+                Native window geometry and DPI details for the embedded game.
+              </DialogDescription>
+            </DialogHeader>
+            <pre className="max-h-[60dvh] overflow-auto whitespace-pre-wrap break-all rounded-md border bg-background p-3 font-mono text-xs">
+              {gameControls.diagnostics ?? "Reading native window…"}
+            </pre>
+          </DialogContent>
+        </Dialog>
+      )}
     </header>
   );
 }

@@ -860,8 +860,9 @@ mod imp {
 
     /// Calculate a visible native panel and the game relative to it, all in
     /// Hub-client device pixels. Native mode keeps the game at its entered
-    /// size: the panel is only the part of that frame visible through the
-    /// scrollable Hub viewport, and Windows clips the child to the panel.
+    /// size. The Hub normally sizes itself around that frame; if the screen is
+    /// too small, the scrollable viewport remains the fallback and Windows
+    /// clips the child to the visible panel rather than exposing the desktop.
     fn make_layout(
         x: f64,
         y: f64,

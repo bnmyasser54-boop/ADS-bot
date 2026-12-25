@@ -31,11 +31,13 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { BotContext, BotDataContext, BotStatusContext, type Bot } from "@/hooks/use-bot";
 import { useAccounts, hostOf, portOf, type Account, type AccountChange } from "@/hooks/use-accounts";
 import { useBridge } from "@/hooks/use-bridge";
+import { useGameWindow } from "@/hooks/use-game-window";
 import { useView } from "@/hooks/use-view";
 import { bridgeRequest, launchBotProcess } from "@/lib/bridge/transport";
 import type { BotCommand } from "@/lib/bridge/types";
 import { COMMANDS } from "@/lib/commands";
 import type { View } from "@/lib/pages";
+import { cn } from "@/lib/utils";
 
 /** The log is missing here because it also works without the bot's settings. */
 const MENUS: Partial<Record<View, ComponentType>> = {
@@ -193,20 +195,33 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
   const [view, navigate] = useView();
   const [connectionOpen, setConnectionOpen] = useState(false);
   const [stopOpen, setStopOpen] = useState(false);
+  const [nativeStatusOpen, setNativeStatusOpen] = useState(false);
   const [launching, setLaunching] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
 
-  const { connection, error, status, config, data, logs, pending, lastRuns } = bridge;
+  const { connection, error, status, config, data, logs, pending } = bridge;
   const { run, updateConfig, act: sendAction, searchItems, pictures, setRate, connect: connectBridge } = bridge;
   const confirmStop = account.confirmStop;
   const successToasts = account.successToasts;
   const running = status?.running ?? false;
   const characterName = status?.character?.name ?? null;
   const connected = connection === "connected";
+  const game = useGameWindow({
+    active: view === "actions",
+    client: data?.client ?? null,
+    suspended: connectionOpen || stopOpen || nativeStatusOpen || suspendGame,
+    nativeView: account.nativeGameView,
+    nativeWidth: account.gameViewWidth,
+    nativeHeight: account.gameViewHeight,
+  });
 
   useEffect(() => {
     onSummary({ connection, running });
   }, [connection, running, onSummary]);
+
+  useEffect(() => {
+    if (view !== "actions") setNativeStatusOpen(false);
+  }, [view]);
 
   // Everywhere else once a second is plenty.
   const mapRate = account.mapRate;
@@ -296,6 +311,13 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
   );
 
   const manageConnection = useCallback(() => setConnectionOpen(true), []);
+  const showNativeStatus = useCallback(() => {
+    setNativeStatusOpen(true);
+    void game.showDiagnostics();
+  }, [game.showDiagnostics]);
+  const focusGame = useCallback(() => {
+    void game.focus();
+  }, [game.focus]);
   const openLog = useCallback(() => navigate("log"), [navigate]);
   const setRecording = useCallback((enableLog: boolean) => void update({ log: { enableLog } }), [update]);
 
@@ -324,12 +346,28 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
               onManageConnection={manageConnection}
               onLaunch={isTauri() && !connected ? () => void launchBot() : undefined}
               launching={launching}
+              gameControls={
+                view === "actions"
+                  ? {
+                      handle: game.handle,
+                      embedded: game.embedded,
+                      diagnostics: game.diagnostics,
+                      onFocus: focusGame,
+                      onNativeStatus: showNativeStatus,
+                    }
+                  : undefined
+              }
+              nativeStatusOpen={nativeStatusOpen}
+              onNativeStatusOpenChange={setNativeStatusOpen}
             />
 
             {/* The negative margins give shadows and focus rings room before they're cut off. */}
             <main
               ref={mainRef}
-              className="@container/main min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pb-24 max-md:mask-b-from-[calc(100%-6rem)] max-md:mask-b-to-[calc(100%-2.25rem)] md:-mx-3 md:-mb-3 md:pb-3 lg:-mb-4 lg:pb-4"
+              className={cn(
+                "@container/main min-h-0 flex-1 px-3 pb-24 max-md:mask-b-from-[calc(100%-6rem)] max-md:mask-b-to-[calc(100%-2.25rem)] md:-mx-3 md:-mb-3 md:pb-3 lg:-mb-4 lg:pb-4",
+                view === "actions" ? "overflow-hidden" : "overflow-x-hidden overflow-y-auto",
+              )}
             >
               <AnimatePresence
                 mode="wait"
@@ -360,20 +398,7 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
                       onOpenLogs={openLog}
                     />
                   )}
-                  {view === "actions" && (
-                    <ActionsView
-                      connection={connection}
-                      status={status}
-                      pending={pending}
-                      lastRuns={lastRuns}
-                      onRun={handleRun}
-                      client={data?.client ?? null}
-                      suspended={connectionOpen || stopOpen || suspendGame}
-                      nativeGameView={account.nativeGameView}
-                      gameViewWidth={account.gameViewWidth}
-                      gameViewHeight={account.gameViewHeight}
-                    />
-                  )}
+                  {view === "actions" && <ActionsView game={game} />}
                   {Menu && (
                     <MenuFrame
                       view={view}

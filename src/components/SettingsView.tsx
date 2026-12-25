@@ -82,7 +82,7 @@ export function SettingsView({ settings, onChange, onManageConnection }: Setting
       <Section title="Game view">
         <Row
           title="Native-size view"
-          description="Keep the entered frame size. Use black bars around it, or crop it when the panel is smaller; don't stretch it to fill the Hub."
+          description="Keep the entered frame size. The Hub resizes around it when the screen allows; if it cannot fit, use scrolling instead of cropping. Turn this off to fill the Hub instead."
         >
           {(id) => (
             <Switch

@@ -21,7 +21,7 @@ export interface HubSettings extends BridgeOptions {
   animateMap: boolean;
   /** How many times a second the maps on the Dashboard and Map pages get new positions. */
   mapRate: number;
-  /** Resize the black frame to the entered game size instead of filling or cropping the viewport. */
+  /** Resize the Hub around the entered game size, using scrolling if it cannot fit. */
   nativeGameView: boolean;
   /** Embedded frame width in Hub CSS pixels. This is view fit, not a game resolution API. */
   gameViewWidth: number;
