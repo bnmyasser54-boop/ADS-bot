@@ -13,7 +13,7 @@ export function gameWindowCall<T>(command: string, args: Record<string, unknown>
 }
 
 /** Cleanup must not produce an unhandled rejection while a page is changing. */
-export function hideGameWindow(window: string | null): void {
+export function hideGameWindow(window: string | null, processId: number): void {
   if (!window) return;
-  void gameWindowCall("hide_game_window", { window }).catch(() => undefined);
+  void gameWindowCall("hide_game_window", { window, processId }).catch(() => undefined);
 }

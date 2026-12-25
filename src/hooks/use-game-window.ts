@@ -99,7 +99,7 @@ export function useGameWindow({
     if (!canEmbed || !element || !viewportElement || !handle) {
       return () => {
         disposed = true;
-        hideGameWindow(handle);
+        hideGameWindow(handle, processId);
       };
     }
 
@@ -222,7 +222,7 @@ export function useGameWindow({
       document.removeEventListener("scroll", schedule, true);
       viewportElement.removeEventListener("scroll", schedule);
       unlisten.forEach((stop) => stop());
-      hideGameWindow(handle);
+      hideGameWindow(handle, processId);
     };
   }, [canEmbed, handle, processId, attempt, nativeView, nativeWidth, nativeHeight, areaNode, viewportNode]);
 

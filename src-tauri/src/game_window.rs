@@ -1186,10 +1186,24 @@ mod imp {
         result
     }
 
-    pub fn hide(client: Hwnd) {
+    pub fn hide(client: Hwnd, process_id: u32) {
         let embedded = lock().get(&client).copied();
         let panel = embedded.map(|entry| entry.panel).unwrap_or(0);
+        if let Some(entry) = embedded {
+            if entry.process_id != process_id {
+                return;
+            }
+        }
         if unsafe { IsWindow(client) } != 0 {
+            let mut owner = 0;
+            unsafe {
+                GetWindowThreadProcessId(client, &mut owner);
+            }
+            // A stale HWND can be reused by another process. Never hide an
+            // unrelated top-level window just because the bridge sent its handle.
+            if owner != process_id {
+                return;
+            }
             unsafe {
                 // This is also required after a failed embed removed the saved
                 // state: never leave a top-level game over the Hub or desktop.
@@ -1277,7 +1291,7 @@ mod imp {
     ) -> Result<(), String> {
         Ok(())
     }
-    pub fn hide(_client: isize) {}
+    pub fn hide(_client: isize, _process_id: u32) {}
     pub fn focus(_client: isize) -> Result<(), String> {
         Err("Embedding the game works only in the Windows desktop app.".into())
     }
@@ -1401,8 +1415,8 @@ pub fn move_game_window(
 }
 
 #[tauri::command]
-pub fn hide_game_window(window: String) -> Result<(), String> {
-    imp::hide(parse_window(&window)?);
+pub fn hide_game_window(window: String, process_id: u32) -> Result<(), String> {
+    imp::hide(parse_window(&window)?, process_id);
     Ok(())
 }
 
