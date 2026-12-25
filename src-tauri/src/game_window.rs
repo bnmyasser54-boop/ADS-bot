@@ -7,6 +7,7 @@ mod imp {
     #![allow(non_snake_case)]
 
     use std::collections::HashMap;
+    use std::fmt::Write as _;
     use std::sync::{Mutex, MutexGuard, OnceLock};
 
     type Hwnd = isize;
@@ -30,6 +31,7 @@ mod imp {
     const WS_SYSMENU: u32 = 0x0008_0000;
     const WS_MINIMIZEBOX: u32 = 0x0002_0000;
     const WS_MAXIMIZEBOX: u32 = 0x0001_0000;
+    const WS_VISIBLE: u32 = 0x1000_0000;
     const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
     const WS_CLIPCHILDREN: u32 = 0x0200_0000;
 
@@ -37,13 +39,17 @@ mod imp {
     const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
     const WS_EX_APPWINDOW: u32 = 0x0004_0000;
     const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+    const WS_EX_LAYERED: u32 = 0x0008_0000;
+    const WS_EX_NOREDIRECTIONBITMAP: u32 = 0x0020_0000;
+
+    const GW_HWNDNEXT: u32 = 2;
+    const GW_CHILD: u32 = 5;
 
     const SW_HIDE: i32 = 0;
+    const SW_SHOWNOACTIVATE: i32 = 4;
     const SW_SHOW: i32 = 5;
     const SWP_NOACTIVATE: u32 = 0x0010;
     const SWP_FRAMECHANGED: u32 = 0x0020;
-    const SWP_SHOWWINDOW: u32 = 0x0040;
-    const SWP_HIDEWINDOW: u32 = 0x0080;
     const HWND_TOP: Hwnd = 0;
     const HWND_TOPMOST: Hwnd = -1;
     const HWND_NOTOPMOST: Hwnd = -2;
@@ -70,6 +76,13 @@ mod imp {
         fn SetForegroundWindow(window: Hwnd) -> i32;
         fn SetFocus(window: Hwnd) -> Hwnd;
         fn GetFocus() -> Hwnd;
+        fn GetClassNameW(window: Hwnd, class_name: *mut u16, max_count: i32) -> i32;
+        fn GetWindow(window: Hwnd, command: u32) -> Hwnd;
+        fn GetCurrentThreadId() -> u32;
+        fn GetDpiForWindow(window: Hwnd) -> u32;
+        fn GetClientRect(window: Hwnd, rect: *mut Rect) -> i32;
+        fn IsIconic(window: Hwnd) -> i32;
+        fn IsZoomed(window: Hwnd) -> i32;
     }
 
     #[derive(Clone, Copy)]
@@ -100,6 +113,135 @@ mod imp {
 
     fn failure(what: &str) -> String {
         format!("{what}: {}", std::io::Error::last_os_error())
+    }
+
+    fn class_name(window: Hwnd) -> String {
+        let mut buffer = [0u16; 256];
+        let length = unsafe { GetClassNameW(window, buffer.as_mut_ptr(), buffer.len() as i32) };
+        if length <= 0 {
+            "<unknown>".to_string()
+        } else {
+            String::from_utf16_lossy(&buffer[..length as usize])
+        }
+    }
+
+    fn rect_text(rect: Rect) -> String {
+        format!(
+            "({},{})..({},{})",
+            rect.left, rect.top, rect.right, rect.bottom
+        )
+    }
+
+    fn window_rect(window: Hwnd) -> String {
+        let mut rect = Rect::default();
+        if unsafe { GetWindowRect(window, &mut rect) } == 0 {
+            "unavailable".to_string()
+        } else {
+            rect_text(rect)
+        }
+    }
+
+    fn client_rect(window: Hwnd) -> String {
+        let mut rect = Rect::default();
+        if unsafe { GetClientRect(window, &mut rect) } == 0 {
+            "unavailable".to_string()
+        } else {
+            rect_text(rect)
+        }
+    }
+
+    fn describe_window(window: Hwnd) -> String {
+        let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32;
+        let exstyle = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
+        let mut process_id = 0;
+        let thread_id = unsafe { GetWindowThreadProcessId(window, &mut process_id) };
+        let mode = if unsafe { IsIconic(window) } != 0 {
+            "minimized"
+        } else if unsafe { IsZoomed(window) } != 0 {
+            "maximized"
+        } else if style & WS_POPUP != 0 {
+            "popup"
+        } else if style & WS_CHILD != 0 {
+            "child"
+        } else {
+            "top-level/other"
+        };
+        format!(
+            "hwnd=0x{:x} class={} parent=0x{:x} pid={} thread={} mode={} rect={} client={} dpi={} visible={} style-visible={} style=0x{:08x} exstyle=0x{:08x}",
+            window as usize,
+            class_name(window),
+            unsafe { GetParent(window) } as usize,
+            process_id,
+            thread_id,
+            mode,
+            window_rect(window),
+            client_rect(window),
+            unsafe { GetDpiForWindow(window) },
+            unsafe { IsWindowVisible(window) } != 0,
+            style & WS_VISIBLE != 0,
+            style,
+            exstyle,
+        )
+    }
+
+    /// GetWindow walks direct children in their actual top-to-bottom z-order.
+    /// The cap also protects diagnostics from a malformed window hierarchy.
+    fn child_z_order(host: Hwnd) -> Vec<Hwnd> {
+        let mut result = Vec::new();
+        let mut current = unsafe { GetWindow(host, GW_CHILD) };
+        while current != 0 && result.len() < 64 {
+            result.push(current);
+            current = unsafe { GetWindow(current, GW_HWNDNEXT) };
+        }
+        result
+    }
+
+    pub fn diagnostics(host: Hwnd, client: Hwnd, scale: f64) -> Result<String, String> {
+        if unsafe { IsWindow(host) } == 0 || unsafe { IsWindow(client) } == 0 {
+            return Err("The hub or game window isn't open anymore.".into());
+        }
+        let mut output = String::new();
+        let _ = writeln!(output, "calling thread: {}", unsafe { GetCurrentThreadId() });
+        let _ = writeln!(output, "hub scale factor: {scale}");
+        let _ = writeln!(output, "host: {}", describe_window(host));
+        let _ = writeln!(output, "game: {}", describe_window(client));
+        let order = child_z_order(host);
+        let _ = writeln!(output, "host children (top first): {}", order.len());
+        for (index, child) in order.iter().enumerate() {
+            let class = class_name(*child);
+            let role = if *child == client {
+                " GAME"
+            } else if class == "WRY_WEBVIEW" {
+                " WEBVIEW2"
+            } else {
+                ""
+            };
+            let _ = writeln!(
+                output,
+                "  {index}: hwnd=0x{:x} class={} parent=0x{:x} visible={} rect={}{}",
+                *child as usize,
+                class,
+                unsafe { GetParent(*child) } as usize,
+                unsafe { IsWindowVisible(*child) } != 0,
+                window_rect(*child),
+                role,
+            );
+        }
+        match order.iter().position(|child| *child == client) {
+            Some(index) => {
+                let _ = writeln!(output, "game z-index: {index} (0 is topmost)");
+            }
+            None => {
+                let _ = writeln!(output, "game z-index: not a direct child of the host");
+            }
+        }
+        let _ = writeln!(
+            output,
+            "flags: layered={} no-redirection-bitmap={}",
+            unsafe { GetWindowLongPtrW(client, GWL_EXSTYLE) } as u32 & WS_EX_LAYERED != 0,
+            unsafe { GetWindowLongPtrW(client, GWL_EXSTYLE) } as u32 & WS_EX_NOREDIRECTIONBITMAP != 0,
+        );
+        Ok(output)
     }
 
     fn validate(host: Hwnd, client: Hwnd, process_id: u32) -> Result<(), String> {
@@ -190,11 +332,15 @@ mod imp {
 
     fn set_rect(client: Hwnd, rect: (i32, i32, i32, i32), show: bool) -> Result<(), String> {
         let (x, y, width, height) = rect;
-        let flags = SWP_NOACTIVATE
-            | SWP_FRAMECHANGED
-            | if show { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
+        // SetWindowPos ignores the geometry when SWP_SHOWWINDOW or
+        // SWP_HIDEWINDOW is present. Apply the rectangle first, then change
+        // visibility without activating the game behind the Hub's UI.
+        let flags = SWP_NOACTIVATE | SWP_FRAMECHANGED;
         if unsafe { SetWindowPos(client, HWND_TOP, x, y, width, height, flags) } == 0 {
             return Err(failure("Couldn't place the game window"));
+        }
+        unsafe {
+            ShowWindow(client, if show { SW_SHOWNOACTIVATE } else { SW_HIDE });
         }
         Ok(())
     }
@@ -222,8 +368,7 @@ mod imp {
                 original.rect.top,
                 original.rect.right - original.rect.left,
                 original.rect.bottom - original.rect.top,
-                SWP_FRAMECHANGED
-                    | if original.visible { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW },
+                SWP_FRAMECHANGED | SWP_NOACTIVATE,
             );
             ShowWindow(client, if original.visible { SW_SHOW } else { SW_HIDE });
         }
@@ -379,6 +524,13 @@ mod imp {
         Err("Embedding the game works only in the Windows desktop app.".into())
     }
     pub fn restore_all() {}
+    pub fn diagnostics(
+        _host: isize,
+        _client: isize,
+        _scale: f64,
+    ) -> Result<String, String> {
+        Err("Native game diagnostics work only in the Windows desktop app.".into())
+    }
 }
 
 #[cfg(windows)]
@@ -411,6 +563,12 @@ fn parse_window(value: &str) -> Result<isize, String> {
 #[tauri::command]
 pub fn game_window_supported() -> bool {
     cfg!(windows)
+}
+
+#[tauri::command]
+pub fn game_window_diagnostics(app: AppHandle, window: String) -> Result<String, String> {
+    let (host, scale) = host(&app)?;
+    imp::diagnostics(host, parse_window(&window)?, scale)
 }
 
 #[tauri::command]

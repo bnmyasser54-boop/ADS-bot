@@ -28,6 +28,7 @@ export function GamePanel({ client, suspended }: GamePanelProps) {
   const [windows, setWindows] = useState(false);
   const [embedded, setEmbedded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [diagnostics, setDiagnostics] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   const handle = client?.window ?? null;
@@ -57,6 +58,7 @@ export function GamePanel({ client, suspended }: GamePanelProps) {
     const unlisten: (() => void)[] = [];
     setEmbedded(false);
     setError(null);
+    setDiagnostics(null);
 
     if (!canEmbed || !element || !handle) {
       return () => {
@@ -150,6 +152,15 @@ export function GamePanel({ client, suspended }: GamePanelProps) {
     }
   };
 
+  const showDiagnostics = async () => {
+    if (!handle) return;
+    try {
+      setDiagnostics(await gameWindowCall<string>("game_window_diagnostics", { window: handle }));
+    } catch (cause) {
+      setDiagnostics(message(cause));
+    }
+  };
+
   const explanation = error ?? emptyMessage(windows, mode, canEmbed, suspended);
 
   return (
@@ -161,10 +172,24 @@ export function GamePanel({ client, suspended }: GamePanelProps) {
             Click the game to use its keyboard and mouse. Leaving Actions hides it here.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void focus()} disabled={!embedded}>
-          <MousePointer2 /> Focus game
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="ghost" size="sm" onClick={() => void showDiagnostics()} disabled={!handle}>
+            Native status
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => void focus()} disabled={!embedded}>
+            <MousePointer2 /> Focus game
+          </Button>
+        </div>
       </div>
+
+      {diagnostics && (
+        <details className="shrink-0 rounded-md border border-border px-3 py-2 text-xs" open>
+          <summary className="cursor-pointer select-none">Native window diagnostics</summary>
+          <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all font-mono">
+            {diagnostics}
+          </pre>
+        </details>
+      )}
 
       <div
         ref={area}

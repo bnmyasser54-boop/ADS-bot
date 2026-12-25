@@ -151,6 +151,7 @@ pub fn run() {
             bridge_request,
             launch_bot,
             game_window::game_window_supported,
+            game_window::game_window_diagnostics,
             game_window::embed_game_window,
             game_window::move_game_window,
             game_window::hide_game_window,
