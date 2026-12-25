@@ -50,6 +50,10 @@ mod imp {
     const WS_EX_LAYERED: u32 = 0x0008_0000;
     const WS_EX_NOREDIRECTIONBITMAP: u32 = 0x0020_0000;
 
+    const WM_MOVE: u32 = 0x0003;
+    const WM_SIZE: u32 = 0x0005;
+    const SIZE_RESTORED: usize = 0;
+
     const GW_OWNER: u32 = 4;
     const GW_HWNDNEXT: u32 = 2;
     const GW_CHILD: u32 = 5;
@@ -102,6 +106,9 @@ mod imp {
         fn GetCurrentThreadId() -> u32;
         fn GetDpiForWindow(window: Hwnd) -> u32;
         fn GetClientRect(window: Hwnd, rect: *mut Rect) -> i32;
+        fn ClientToScreen(window: Hwnd, point: *mut Point) -> i32;
+        fn ScreenToClient(window: Hwnd, point: *mut Point) -> i32;
+        fn PostMessageW(window: Hwnd, message: u32, wparam: usize, lparam: isize) -> i32;
         fn IsIconic(window: Hwnd) -> i32;
         fn IsZoomed(window: Hwnd) -> i32;
     }
@@ -168,6 +175,54 @@ mod imp {
             "unavailable".to_string()
         } else {
             rect_text(rect)
+        }
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    struct Geometry {
+        position: (i32, i32),
+        size: (i32, i32),
+    }
+
+    fn geometry(client: Hwnd, host: Hwnd) -> Option<Geometry> {
+        let mut client_bounds = Rect::default();
+        if unsafe { GetClientRect(client, &mut client_bounds) } == 0 {
+            return None;
+        }
+        let mut point = Point::default();
+        unsafe {
+            if ClientToScreen(client, &mut point) == 0 || ScreenToClient(host, &mut point) == 0 {
+                return None;
+            }
+        }
+        Some(Geometry {
+            position: (point.x, point.y),
+            size: (
+                client_bounds.right - client_bounds.left,
+                client_bounds.bottom - client_bounds.top,
+            ),
+        })
+    }
+
+    /// LPARAM uses two signed 16-bit words, low word first. This is the
+    /// representation used by both WM_MOVE and WM_SIZE.
+    fn word_pair(low: i32, high: i32) -> isize {
+        ((((high as u16) as usize) << 16) | ((low as u16) as usize)) as isize
+    }
+
+    /// A custom Silkroad window procedure can handle WM_WINDOWPOSCHANGED
+    /// without calling DefWindowProc, which suppresses WM_MOVE and WM_SIZE.
+    /// Post the notifications instead of sending them: a busy game thread must
+    /// not freeze Hub resizing. These messages describe the real client
+    /// geometry; they do not attempt to change Silkroad's internal resolution.
+    fn notify_geometry(client: Hwnd, geometry: Geometry) {
+        let (x, y) = geometry.position;
+        let (width, height) = geometry.size;
+        unsafe {
+            PostMessageW(client, WM_MOVE, 0, word_pair(x, y));
+            if width > 0 && height > 0 && width <= u16::MAX as i32 && height <= u16::MAX as i32 {
+                PostMessageW(client, WM_SIZE, SIZE_RESTORED, word_pair(width, height));
+            }
         }
     }
 
@@ -498,8 +553,15 @@ mod imp {
         Ok((x, y, width, height))
     }
 
-    fn set_rect(client: Hwnd, rect: (i32, i32, i32, i32), show: bool) -> Result<(), String> {
+    fn set_rect(
+        client: Hwnd,
+        host: Hwnd,
+        rect: (i32, i32, i32, i32),
+        show: bool,
+        notify_always: bool,
+    ) -> Result<(), String> {
         let (x, y, width, height) = rect;
+        let previous = geometry(client, host);
         // SetWindowPos ignores the geometry when SWP_SHOWWINDOW or
         // SWP_HIDEWINDOW is present. Apply the rectangle first, then change
         // visibility without activating the game behind the Hub's UI.
@@ -509,6 +571,12 @@ mod imp {
         }
         unsafe {
             ShowWindow(client, if show { SW_SHOWNOACTIVATE } else { SW_HIDE });
+        }
+        let current = geometry(client, host);
+        if notify_always || current != previous {
+            if let Some(current) = current {
+                notify_geometry(client, current);
+            }
         }
         Ok(())
     }
@@ -578,7 +646,7 @@ mod imp {
 
         let result = make_child(client, host)
             .and_then(|()| ensure_clip_styles(host))
-            .and_then(|()| set_rect(client, rect, true));
+            .and_then(|()| set_rect(client, host, rect, true, true));
         if let Err(error) = result {
             restore_one(client, embedded);
             map.remove(&client);
@@ -621,8 +689,15 @@ mod imp {
             return Ok(());
         }
         let rect = scaled_rect(x, y, width, height, scale)?;
-        ensure_clip_styles(embedded.host)
-            .and_then(|()| set_rect(client, rect, unsafe { IsWindowVisible(client) } != 0))
+        ensure_clip_styles(embedded.host).and_then(|()| {
+            set_rect(
+                client,
+                embedded.host,
+                rect,
+                unsafe { IsWindowVisible(client) } != 0,
+                false,
+            )
+        })
     }
 
     pub fn hide(client: Hwnd) {
