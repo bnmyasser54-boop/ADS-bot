@@ -182,6 +182,8 @@ mod imp {
         panel: Rect,
         /// Game rectangle relative to the native panel's client area.
         game: Rect,
+        /// Visible Hub viewport content rectangle used to clip the panel.
+        viewport: Rect,
         show: bool,
     }
 
@@ -343,13 +345,13 @@ mod imp {
         }
     }
 
-    fn ensure_panel(host: Hwnd, panel: Hwnd, rect: Rect) -> Result<Hwnd, String> {
+    fn ensure_panel(host: Hwnd, panel: Hwnd, rect: Rect, show: bool) -> Result<Hwnd, String> {
         let (panel, created) = if panel != 0 && unsafe { IsWindow(panel) } != 0 {
             (panel, false)
         } else {
             (create_panel(host, rect)?, true)
         };
-        if let Err(error) = set_rect(panel, rect, true) {
+        if let Err(error) = set_rect(panel, rect, show) {
             if created {
                 destroy_panel(panel);
             }
@@ -610,9 +612,10 @@ mod imp {
             );
             let _ = writeln!(
                 output,
-                "saved panel view: panel-hub={} game-panel={} show={} panel-hwnd=0x{:x}",
+                "saved panel view: panel-hub={} game-panel={} viewport-hub={} show={} panel-hwnd=0x{:x}",
                 rect_text(embedded.layout.panel),
                 rect_text(embedded.layout.game),
+                rect_text(embedded.layout.viewport),
                 embedded.layout.show,
                 embedded.panel as usize,
             );
@@ -855,25 +858,40 @@ mod imp {
         })
     }
 
-    /// Calculate the panel in Hub-client device pixels and the game relative
-    /// to that panel. Native mode changes only the embedded frame's size and
-    /// visibility; it does not call any Silkroad resolution API.
+    /// Calculate a visible native panel and the game relative to it, all in
+    /// Hub-client device pixels. Native mode keeps the game at its entered
+    /// size: the panel is only the part of that frame visible through the
+    /// scrollable Hub viewport, and Windows clips the child to the panel.
     fn make_layout(
         x: f64,
         y: f64,
         width: f64,
         height: f64,
+        viewport_x: f64,
+        viewport_y: f64,
+        viewport_width: f64,
+        viewport_height: f64,
         scale: f64,
         origin: Point,
         native_view: bool,
         native_width: f64,
         native_height: f64,
     ) -> Result<Layout, String> {
-        let mut panel = scaled_rect(x, y, width, height, scale)?;
-        panel.left += origin.x;
-        panel.top += origin.y;
-        panel.right += origin.x;
-        panel.bottom += origin.y;
+        let mut frame = scaled_rect(x, y, width, height, scale)?;
+        frame.left += origin.x;
+        frame.top += origin.y;
+        frame.right += origin.x;
+        frame.bottom += origin.y;
+        let mut viewport = scaled_rect(viewport_x, viewport_y, viewport_width, viewport_height, scale)?;
+        viewport.left += origin.x;
+        viewport.top += origin.y;
+        viewport.right += origin.x;
+        viewport.bottom += origin.y;
+
+        let visible = intersection(frame, viewport);
+        // Keep a valid rectangle even when a scroll position is temporarily
+        // outside the frame; show=false hides both native windows in that case.
+        let panel = visible.unwrap_or(frame);
         let panel_width = panel.right - panel.left;
         let panel_height = panel.bottom - panel.top;
         let panel_local = Rect {
@@ -886,23 +904,27 @@ mod imp {
             let size = scaled_rect(0.0, 0.0, native_width, native_height, scale)?;
             let game_width = size.right - size.left;
             let game_height = size.bottom - size.top;
-            let left = (panel_width - game_width) / 2;
-            let top = (panel_height - game_height) / 2;
+            let left = frame.left - panel.left;
+            let top = frame.top - panel.top;
+            let right = left
+                .checked_add(game_width)
+                .ok_or_else(|| "The game area is outside the window's coordinate range.".to_string())?;
+            let bottom = top
+                .checked_add(game_height)
+                .ok_or_else(|| "The game area is outside the window's coordinate range.".to_string())?;
             Rect {
                 left,
                 top,
-                right: left + game_width,
-                bottom: top + game_height,
+                right,
+                bottom,
             }
         } else {
             panel_local
         };
-        // The native panel clips its child automatically. Hide the game only
-        // when the centered native frame has no visible intersection at all.
-        let visible = intersection(panel_local, game);
         Ok(Layout {
             panel,
             game,
+            viewport,
             show: visible.is_some(),
         })
     }
@@ -987,6 +1009,10 @@ mod imp {
         y: f64,
         width: f64,
         height: f64,
+        viewport_x: f64,
+        viewport_y: f64,
+        viewport_width: f64,
+        viewport_height: f64,
         scale: f64,
         native_view: bool,
         native_width: f64,
@@ -998,6 +1024,10 @@ mod imp {
             y,
             width,
             height,
+            viewport_x,
+            viewport_y,
+            viewport_width,
+            viewport_height,
             scale,
             webview_origin(host),
             native_view,
@@ -1027,7 +1057,7 @@ mod imp {
             );
         }
         let embedded = map.get(&client).copied().expect("the window was just saved");
-        let panel = match ensure_panel(host, embedded.panel, layout.panel) {
+        let panel = match ensure_panel(host, embedded.panel, layout.panel, layout.show) {
             Ok(panel) => panel,
             Err(error) => {
                 restore_one(client, embedded);
@@ -1073,6 +1103,10 @@ mod imp {
         y: f64,
         width: f64,
         height: f64,
+        viewport_x: f64,
+        viewport_y: f64,
+        viewport_width: f64,
+        viewport_height: f64,
         scale: f64,
         native_view: bool,
         native_width: f64,
@@ -1101,13 +1135,17 @@ mod imp {
             y,
             width,
             height,
+            viewport_x,
+            viewport_y,
+            viewport_width,
+            viewport_height,
             scale,
             webview_origin(embedded.host),
             native_view,
             native_width,
             native_height,
         )?;
-        let panel = ensure_panel(embedded.host, embedded.panel, layout.panel)?;
+        let panel = ensure_panel(embedded.host, embedded.panel, layout.panel, layout.show)?;
         let embedded = Embedded { panel, ..embedded };
         if unsafe { GetParent(client) } != panel {
             if let Err(error) = make_child(client, panel) {
@@ -1186,6 +1224,10 @@ mod imp {
         _y: f64,
         _width: f64,
         _height: f64,
+        _viewport_x: f64,
+        _viewport_y: f64,
+        _viewport_width: f64,
+        _viewport_height: f64,
         _scale: f64,
         _native_view: bool,
         _native_width: f64,
@@ -1199,6 +1241,10 @@ mod imp {
         _y: f64,
         _width: f64,
         _height: f64,
+        _viewport_x: f64,
+        _viewport_y: f64,
+        _viewport_width: f64,
+        _viewport_height: f64,
         _scale: f64,
         _native_view: bool,
         _native_width: f64,
@@ -1267,6 +1313,10 @@ pub fn embed_game_window(
     y: f64,
     width: f64,
     height: f64,
+    viewport_x: f64,
+    viewport_y: f64,
+    viewport_width: f64,
+    viewport_height: f64,
     native_view: bool,
     native_width: f64,
     native_height: f64,
@@ -1280,6 +1330,10 @@ pub fn embed_game_window(
         y,
         width,
         height,
+        viewport_x,
+        viewport_y,
+        viewport_width,
+        viewport_height,
         scale,
         native_view,
         native_width,
@@ -1295,6 +1349,10 @@ pub fn move_game_window(
     y: f64,
     width: f64,
     height: f64,
+    viewport_x: f64,
+    viewport_y: f64,
+    viewport_width: f64,
+    viewport_height: f64,
     native_view: bool,
     native_width: f64,
     native_height: f64,
@@ -1306,6 +1364,10 @@ pub fn move_game_window(
         y,
         width,
         height,
+        viewport_x,
+        viewport_y,
+        viewport_width,
+        viewport_height,
         scale,
         native_view,
         native_width,

@@ -79,16 +79,36 @@ export function GamePanel({ client, suspended, nativeView, nativeWidth, nativeHe
       if (bounds.width < 2 || bounds.height < 2) return null;
       return { x: bounds.left, y: bounds.top, width: bounds.width, height: bounds.height };
     };
+    const viewportRect = (): Rect | null => {
+      if (!viewportElement) return null;
+      const bounds = viewportElement.getBoundingClientRect();
+      // clientWidth/clientHeight exclude scrollbars and borders. Native child
+      // windows do not obey CSS overflow, so clip them to this content rect.
+      const width = viewportElement.clientWidth;
+      const height = viewportElement.clientHeight;
+      if (width < 2 || height < 2) return null;
+      return {
+        x: bounds.left + viewportElement.clientLeft,
+        y: bounds.top + viewportElement.clientTop,
+        width,
+        height,
+      };
+    };
 
     const embed = (): Promise<void> => {
       if (starting) return starting;
       starting = (async () => {
         const bounds = rect();
-        if (!bounds || disposed) return;
+        const viewportBounds = viewportRect();
+        if (!bounds || !viewportBounds || disposed) return;
         await gameWindowCall("embed_game_window", {
           window: handle,
           processId,
           ...bounds,
+          viewportX: viewportBounds.x,
+          viewportY: viewportBounds.y,
+          viewportWidth: viewportBounds.width,
+          viewportHeight: viewportBounds.height,
           nativeView,
           nativeWidth,
           nativeHeight,
@@ -111,10 +131,15 @@ export function GamePanel({ client, suspended, nativeView, nativeWidth, nativeHe
     const move = async () => {
       if (!embeddedHere) return embed();
       const bounds = rect();
-      if (!bounds || disposed) return;
+      const viewportBounds = viewportRect();
+      if (!bounds || !viewportBounds || disposed) return;
       await gameWindowCall("move_game_window", {
         window: handle,
         ...bounds,
+        viewportX: viewportBounds.x,
+        viewportY: viewportBounds.y,
+        viewportWidth: viewportBounds.width,
+        viewportHeight: viewportBounds.height,
         nativeView,
         nativeWidth,
         nativeHeight,
