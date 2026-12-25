@@ -29,6 +29,22 @@ mod imp {
         y: i32,
     }
 
+    #[repr(C)]
+    struct WndClassEx {
+        size: u32,
+        style: u32,
+        proc: Option<unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize>,
+        class_extra: i32,
+        window_extra: i32,
+        instance: Hwnd,
+        icon: Hwnd,
+        cursor: Hwnd,
+        background: Hwnd,
+        menu_name: *const u16,
+        class_name: *const u16,
+        small_icon: Hwnd,
+    }
+
     const GWL_STYLE: i32 = -16;
     const GWL_EXSTYLE: i32 = -20;
 
@@ -64,9 +80,9 @@ mod imp {
     const SWP_NOACTIVATE: u32 = 0x0010;
     const SWP_FRAMECHANGED: u32 = 0x0020;
 
-    const REGION_ERROR: i32 = 0;
-    const RGN_COPY: i32 = 3;
-    const REDRAW: i32 = 1;
+    const DPI_HOSTING_BEHAVIOR_INVALID: i32 = -1;
+    const DPI_HOSTING_BEHAVIOR_MIXED: i32 = 1;
+    const BLACK_BRUSH: i32 = 4;
 
     const HWND_TOP: Hwnd = 0;
     const HWND_TOPMOST: Hwnd = -1;
@@ -84,7 +100,6 @@ mod imp {
         fn IsWindowVisible(window: Hwnd) -> i32;
         fn GetWindowThreadProcessId(window: Hwnd, process_id: *mut u32) -> u32;
         fn GetWindowRect(window: Hwnd, rect: *mut Rect) -> i32;
-        fn ScreenToClient(window: Hwnd, point: *mut Point) -> i32;
         fn MapWindowPoints(from: Hwnd, to: Hwnd, points: *mut Point, count: u32) -> i32;
         fn SetWindowPos(
             window: Hwnd,
@@ -96,6 +111,23 @@ mod imp {
             flags: u32,
         ) -> i32;
         fn ShowWindow(window: Hwnd, command: i32) -> i32;
+        fn DestroyWindow(window: Hwnd) -> i32;
+        fn CreateWindowExW(
+            exstyle: u32,
+            class_name: *const u16,
+            window_name: *const u16,
+            style: u32,
+            x: i32,
+            y: i32,
+            width: i32,
+            height: i32,
+            parent: Hwnd,
+            menu: Hwnd,
+            instance: Hwnd,
+            param: *mut std::ffi::c_void,
+        ) -> Hwnd;
+        fn DefWindowProcW(window: Hwnd, message: u32, wparam: usize, lparam: isize) -> isize;
+        fn RegisterClassExW(class: *const WndClassEx) -> u16;
         fn SetForegroundWindow(window: Hwnd) -> i32;
         fn SetFocus(window: Hwnd) -> Hwnd;
         fn GetFocus() -> Hwnd;
@@ -111,23 +143,23 @@ mod imp {
         fn GetDpiForWindow(window: Hwnd) -> u32;
         fn GetWindowDpiAwarenessContext(window: Hwnd) -> isize;
         fn GetThreadDpiAwarenessContext() -> isize;
+        fn SetThreadDpiAwarenessContext(context: isize) -> isize;
+        fn GetWindowDpiHostingBehavior(window: Hwnd) -> i32;
+        fn SetThreadDpiHostingBehavior(behavior: i32) -> i32;
         fn GetAwarenessFromDpiAwarenessContext(context: isize) -> i32;
         fn GetClientRect(window: Hwnd, rect: *mut Rect) -> i32;
         fn IsIconic(window: Hwnd) -> i32;
         fn IsZoomed(window: Hwnd) -> i32;
     }
 
-    #[link(name = "user32")]
+    #[link(name = "kernel32")]
     extern "system" {
-        fn SetWindowRgn(window: Hwnd, region: Hwnd, redraw: i32) -> i32;
-        fn GetWindowRgn(window: Hwnd, region: Hwnd) -> i32;
+        fn GetModuleHandleW(module_name: *const u16) -> Hwnd;
     }
 
     #[link(name = "gdi32")]
     extern "system" {
-        fn CreateRectRgn(left: i32, top: i32, right: i32, bottom: i32) -> Hwnd;
-        fn CombineRgn(destination: Hwnd, source1: Hwnd, source2: Hwnd, mode: i32) -> i32;
-        fn DeleteObject(object: Hwnd) -> i32;
+        fn GetStockObject(object: i32) -> Hwnd;
     }
 
     #[derive(Clone, Copy)]
@@ -138,16 +170,14 @@ mod imp {
         rect: Rect,
         visible: bool,
         dpi_context: isize,
-        /// An owned copy of the game's original window region, or zero for none.
-        region: Hwnd,
     }
 
     #[derive(Clone, Copy)]
     struct Layout {
+        /// Rectangle of the native panel in Hub-client device pixels.
         panel: Rect,
+        /// Game rectangle relative to the native panel's client area.
         game: Rect,
-        /// Hub-client intersection to display; None means no crop region.
-        clip: Option<Rect>,
         show: bool,
     }
 
@@ -156,6 +186,8 @@ mod imp {
         host: Hwnd,
         process_id: u32,
         original: Original,
+        /// Mixed-DPI native panel; zero until the panel has been created.
+        panel: Hwnd,
         layout: Layout,
     }
 
@@ -173,58 +205,138 @@ mod imp {
         format!("{what}: {}", std::io::Error::last_os_error())
     }
 
-    fn delete_region(region: Hwnd) {
-        if region != 0 {
-            unsafe {
-                DeleteObject(region);
-            }
-        }
+    fn wide(text: &str) -> Vec<u16> {
+        let mut result: Vec<u16> = text.encode_utf16().collect();
+        result.push(0);
+        result
     }
 
-    fn region_failure(what: &str, region: Hwnd) -> String {
-        let error = std::io::Error::last_os_error().to_string();
-        delete_region(region);
-        format!("{what}: {error}")
+    unsafe extern "system" fn panel_proc(
+        window: Hwnd,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+    ) -> isize {
+        unsafe { DefWindowProcW(window, message, wparam, lparam) }
     }
 
-    /// Keep an unattached copy so applying or clearing a crop never destroys
-    /// the game's original region. SetWindowRgn takes ownership of the copy we
-    /// pass to it; the saved copy remains ours until restore.
-    fn copy_region(source: Hwnd) -> Result<Hwnd, String> {
-        let copy = unsafe { CreateRectRgn(0, 0, 0, 0) };
-        if copy == 0 {
-            return Err(failure("Couldn't allocate a game window region"));
-        }
-        if source != 0 {
-            let result = unsafe { CombineRgn(copy, source, 0, RGN_COPY) };
-            if result == REGION_ERROR {
-                return Err(region_failure("Couldn't copy the game window region", copy));
-            }
-        }
-        Ok(copy)
-    }
+    static PANEL_CLASS: OnceLock<Result<(), String>> = OnceLock::new();
 
-    fn saved_region(window: Hwnd) -> Result<Hwnd, String> {
-        let region = unsafe { CreateRectRgn(0, 0, 0, 0) };
-        if region == 0 {
-            return Err(failure("Couldn't read the game window region"));
+    fn register_panel_class() -> Result<(), String> {
+        let class_name = wide("OasisBotGamePanel");
+        let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
+        if instance == 0 {
+            return Err(failure("Couldn't get the Hub module handle"));
         }
-        // GetWindowRgn returns zero when the window has no region. In that
-        // case the temporary region is ours and can be deleted.
-        if unsafe { GetWindowRgn(window, region) } == REGION_ERROR {
-            delete_region(region);
-            Ok(0)
-        } else {
-            Ok(region)
+        let background = unsafe { GetStockObject(BLACK_BRUSH) };
+        if background == 0 {
+            return Err(failure("Couldn't get the panel background brush"));
         }
-    }
-
-    fn set_region(window: Hwnd, region: Hwnd) -> Result<(), String> {
-        if unsafe { SetWindowRgn(window, region, REDRAW) } == 0 {
-            return Err(region_failure("Couldn't clip the game window", region));
+        let wnd_class = WndClassEx {
+            size: std::mem::size_of::<WndClassEx>() as u32,
+            style: 0,
+            proc: Some(panel_proc),
+            class_extra: 0,
+            window_extra: 0,
+            instance,
+            icon: 0,
+            cursor: 0,
+            background,
+            menu_name: std::ptr::null(),
+            class_name: class_name.as_ptr(),
+            small_icon: 0,
+        };
+        if unsafe { RegisterClassExW(&wnd_class) } == 0 {
+            return Err(failure("Couldn't register the native game panel class"));
         }
-        // On success Windows owns region; do not DeleteObject it here.
         Ok(())
+    }
+
+    fn ensure_panel_class() -> Result<(), String> {
+        match PANEL_CLASS.get_or_init(register_panel_class) {
+            Ok(()) => Ok(()),
+            Err(error) => Err(error.clone()),
+        }
+    }
+
+    /// Create a per-monitor panel whose permanent hosting behavior permits a
+    /// legacy DPI-unaware child. Both thread settings are restored immediately;
+    /// the panel keeps its own mixed hosting behavior after creation.
+    fn create_panel(host: Hwnd, rect: Rect) -> Result<Hwnd, String> {
+        ensure_panel_class()?;
+        let class_name = wide("OasisBotGamePanel");
+        let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
+        if instance == 0 {
+            return Err(failure("Couldn't get the Hub module handle"));
+        }
+        let host_context = unsafe { GetWindowDpiAwarenessContext(host) };
+        if host_context == 0 {
+            return Err(failure("Couldn't read the Hub DPI context"));
+        }
+        let previous_hosting = unsafe { SetThreadDpiHostingBehavior(DPI_HOSTING_BEHAVIOR_MIXED) };
+        if previous_hosting == DPI_HOSTING_BEHAVIOR_INVALID {
+            return Err(failure("Mixed DPI hosting isn't supported by this Windows version"));
+        }
+        let previous_context = unsafe { SetThreadDpiAwarenessContext(host_context) };
+        if previous_context == 0 {
+            unsafe {
+                SetThreadDpiHostingBehavior(previous_hosting);
+            }
+            return Err(failure("Couldn't select the Hub DPI context for the panel"));
+        }
+        let panel = unsafe {
+            CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                class_name.as_ptr(),
+                std::ptr::null(),
+                WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+                rect.left,
+                rect.top,
+                rect.right - rect.left,
+                rect.bottom - rect.top,
+                host,
+                0,
+                instance,
+                std::ptr::null_mut(),
+            )
+        };
+        unsafe {
+            SetThreadDpiAwarenessContext(previous_context);
+            SetThreadDpiHostingBehavior(previous_hosting);
+        }
+        if panel == 0 {
+            return Err(failure("Couldn't create the native game panel"));
+        }
+        if unsafe { GetWindowDpiHostingBehavior(panel) } != DPI_HOSTING_BEHAVIOR_MIXED {
+            unsafe {
+                DestroyWindow(panel);
+            }
+            return Err("The native game panel didn't retain mixed DPI hosting.".into());
+        }
+        Ok(panel)
+    }
+
+    fn destroy_panel(panel: Hwnd) {
+        if panel != 0 && unsafe { IsWindow(panel) } != 0 {
+            unsafe {
+                DestroyWindow(panel);
+            }
+        }
+    }
+
+    fn ensure_panel(host: Hwnd, panel: Hwnd, rect: Rect) -> Result<Hwnd, String> {
+        let (panel, created) = if panel != 0 && unsafe { IsWindow(panel) } != 0 {
+            (panel, false)
+        } else {
+            (create_panel(host, rect)?, true)
+        };
+        if let Err(error) = set_rect(panel, rect, true) {
+            if created {
+                destroy_panel(panel);
+            }
+            return Err(error);
+        }
+        Ok(panel)
     }
 
     fn class_name(window: Hwnd) -> String {
@@ -291,6 +403,14 @@ mod imp {
         dpi_context_text(unsafe { GetWindowDpiAwarenessContext(window) })
     }
 
+    fn hosting_name(behavior: i32) -> &'static str {
+        match behavior {
+            0 => "default",
+            1 => "mixed",
+            _ => "invalid/unknown",
+        }
+    }
+
     fn describe_window(window: Hwnd) -> String {
         let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32;
         let exstyle = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
@@ -308,7 +428,7 @@ mod imp {
             "top-level/other"
         };
         format!(
-            "hwnd=0x{:x} class={} parent=0x{:x} owner=0x{:x} pid={} thread={} mode={} rect={} client={} dpi={} dpi-context={} visible={} style-visible={} style=0x{:08x} exstyle=0x{:08x}",
+            "hwnd=0x{:x} class={} parent=0x{:x} owner=0x{:x} pid={} thread={} mode={} rect={} client={} dpi={} dpi-context={} dpi-hosting={} visible={} style-visible={} style=0x{:08x} exstyle=0x{:08x}",
             window as usize,
             class_name(window),
             unsafe { GetParent(window) } as usize,
@@ -320,6 +440,7 @@ mod imp {
             client_rect(window),
             unsafe { GetDpiForWindow(window) },
             window_dpi_context(window),
+            hosting_name(unsafe { GetWindowDpiHostingBehavior(window) }),
             unsafe { IsWindowVisible(window) } != 0,
             style & WS_VISIBLE != 0,
             style,
@@ -456,7 +577,8 @@ mod imp {
         let _ = writeln!(output, "WebView2 origin in Hub client: ({},{})", origin.x, origin.y);
         let _ = writeln!(output, "host: {}", describe_window(host));
         let _ = writeln!(output, "game: {}", describe_window(client));
-        if let Some(embedded) = lock().get(&client).copied() {
+        let embedded = lock().get(&client).copied();
+        if let Some(embedded) = embedded {
             let _ = writeln!(
                 output,
                 "saved pre-embed game DPI context: {}",
@@ -464,23 +586,23 @@ mod imp {
             );
             let _ = writeln!(
                 output,
-                "saved pre-embed game region: {}",
-                if embedded.original.region != 0 { "present" } else { "none" }
-            );
-            let _ = writeln!(
-                output,
-                "saved Hub-client view: panel={} requested-game={} clip={} show={}",
+                "saved panel view: panel-hub={} game-panel={} show={} panel-hwnd=0x{:x}",
                 rect_text(embedded.layout.panel),
                 rect_text(embedded.layout.game),
-                embedded.layout.clip.map(rect_text).unwrap_or_else(|| "none".into()),
                 embedded.layout.show,
+                embedded.panel as usize,
             );
+            if embedded.panel != 0 {
+                let _ = writeln!(output, "game panel: {}", describe_window(embedded.panel));
+            }
         }
         let order = child_z_order(host);
         let _ = writeln!(output, "host children (top first): {}", order.len());
         for (index, child) in order.iter().enumerate() {
             let class = class_name(*child);
-            let role = if *child == client {
+            let role = if embedded.map(|entry| entry.panel) == Some(*child) {
+                " GAME PANEL"
+            } else if *child == client {
                 " GAME"
             } else if class == "WRY_WEBVIEW" {
                 " WEBVIEW2"
@@ -506,6 +628,26 @@ mod imp {
             }
             None => {
                 let _ = writeln!(output, "game z-index: not a direct child of the host");
+            }
+        }
+        if let Some(entry) = embedded {
+            if entry.panel != 0 {
+                let panel_order = child_z_order(entry.panel);
+                let _ = writeln!(
+                    output,
+                    "game panel children (top first): {}",
+                    panel_order.len()
+                );
+                for (index, child) in panel_order.iter().enumerate() {
+                    let _ = writeln!(
+                        output,
+                        "  {index}: hwnd=0x{:x} class={}{} rect={}",
+                        *child as usize,
+                        class_name(*child),
+                        if *child == client { " GAME" } else { "" },
+                        window_rect(*child),
+                    );
+                }
             }
         }
         let _ = writeln!(
@@ -610,7 +752,6 @@ mod imp {
             rect,
             visible: unsafe { IsWindowVisible(client) } != 0,
             dpi_context: unsafe { GetWindowDpiAwarenessContext(client) },
-            region: saved_region(client)?,
         })
     }
 
@@ -690,9 +831,9 @@ mod imp {
         })
     }
 
-    /// Calculate in Hub-client device pixels. Native mode changes only the
-    /// embedded frame's size and visibility; it does not call any Silkroad
-    /// resolution API.
+    /// Calculate the panel in Hub-client device pixels and the game relative
+    /// to that panel. Native mode changes only the embedded frame's size and
+    /// visibility; it does not call any Silkroad resolution API.
     fn make_layout(
         x: f64,
         y: f64,
@@ -709,14 +850,20 @@ mod imp {
         panel.top += origin.y;
         panel.right += origin.x;
         panel.bottom += origin.y;
+        let panel_width = panel.right - panel.left;
+        let panel_height = panel.bottom - panel.top;
+        let panel_local = Rect {
+            left: 0,
+            top: 0,
+            right: panel_width,
+            bottom: panel_height,
+        };
         let game = if native_view {
             let size = scaled_rect(0.0, 0.0, native_width, native_height, scale)?;
-            let panel_width = panel.right - panel.left;
-            let panel_height = panel.bottom - panel.top;
             let game_width = size.right - size.left;
             let game_height = size.bottom - size.top;
-            let left = panel.left + (panel_width - game_width) / 2;
-            let top = panel.top + (panel_height - game_height) / 2;
+            let left = (panel_width - game_width) / 2;
+            let top = (panel_height - game_height) / 2;
             Rect {
                 left,
                 top,
@@ -724,20 +871,14 @@ mod imp {
                 bottom: top + game_height,
             }
         } else {
-            panel
+            panel_local
         };
-        let visible = intersection(panel, game);
-        // A region is needed only when part of the native frame is outside the
-        // panel. Letterboxing needs no region; the Hub's black panel shows through.
-        let clip = if native_view && visible != Some(game) {
-            visible
-        } else {
-            None
-        };
+        // The native panel clips its child automatically. Hide the game only
+        // when the centered native frame has no visible intersection at all.
+        let visible = intersection(panel_local, game);
         Ok(Layout {
             panel,
             game,
-            clip,
             show: visible.is_some(),
         })
     }
@@ -781,83 +922,15 @@ mod imp {
         Ok(())
     }
 
-    fn update_clip(host: Hwnd, client: Hwnd, embedded: Embedded, layout: Layout) -> Result<(), String> {
-        if embedded.layout.clip == layout.clip && embedded.layout.game == layout.game {
-            return Ok(());
-        }
-        if let Some(clip) = layout.clip {
-            let mut screen = Rect::default();
-            if unsafe { GetWindowRect(client, &mut screen) } == 0 {
-                return Err(failure("Couldn't read the placed game window"));
-            }
-            // GetWindowRect is screen-relative. Convert the placed rectangle to
-            // the same Hub-client space used by make_layout before computing the
-            // region relative to the game window's upper-left corner.
-            let mut top_left = Point {
-                x: screen.left,
-                y: screen.top,
-            };
-            let mut bottom_right = Point {
-                x: screen.right,
-                y: screen.bottom,
-            };
-            if unsafe { ScreenToClient(host, &mut top_left) } == 0
-                || unsafe { ScreenToClient(host, &mut bottom_right) } == 0
-            {
-                return Err(failure("Couldn't convert the placed game window to Hub coordinates"));
-            }
-            let actual = Rect {
-                left: top_left.x,
-                top: top_left.y,
-                right: bottom_right.x,
-                bottom: bottom_right.y,
-            };
-            let region = unsafe {
-                CreateRectRgn(
-                    clip.left - actual.left,
-                    clip.top - actual.top,
-                    clip.right - actual.left,
-                    clip.bottom - actual.top,
-                )
-            };
-            if region == 0 {
-                return Err(failure("Couldn't allocate the game crop region"));
-            }
-            set_region(client, region)
-        } else {
-            // Restore the saved original region when leaving crop mode. If the
-            // game originally had none, pass NULL rather than an empty region.
-            let region = if embedded.original.region != 0 {
-                copy_region(embedded.original.region)?
-            } else {
-                0
-            };
-            set_region(client, region)
-        }
-    }
-
     fn restore_one(client: Hwnd, embedded: Embedded) {
         if unsafe { IsWindow(client) } == 0 {
-            delete_region(embedded.original.region);
+            destroy_panel(embedded.panel);
             return;
         }
         let original = embedded.original;
-        if embedded.layout.clip.is_some() {
-            // The crop replaced the window's region. Put a fresh copy of the
-            // saved original back before returning the game to the desktop.
-            let restored = if original.region != 0 {
-                copy_region(original.region)
-            } else {
-                Ok(0)
-            };
-            if let Ok(region) = restored {
-                let _ = set_region(client, region);
-            }
-        }
-        delete_region(original.region);
         unsafe {
-            // When returning to the desktop, SetParent must happen before the
-            // original popup style is put back.
+            // Reparent before destroying the mixed-DPI panel. When returning to
+            // the desktop, SetParent must happen before the popup style is restored.
             SetParent(client, original.parent);
             SetWindowLongPtrW(client, GWL_STYLE, original.style as isize);
             SetWindowLongPtrW(client, GWL_EXSTYLE, original.exstyle as isize);
@@ -876,6 +949,9 @@ mod imp {
                 SWP_FRAMECHANGED | SWP_NOACTIVATE,
             );
             ShowWindow(client, if original.visible { SW_SHOW } else { SW_HIDE });
+        }
+        if embedded.panel != original.parent {
+            destroy_panel(embedded.panel);
         }
     }
 
@@ -921,24 +997,33 @@ mod imp {
                     host,
                     process_id,
                     original: saved,
-                    // The saved region is still the original one until the
-                    // first crop is successfully applied below.
-                    layout: Layout { clip: None, ..layout },
+                    panel: 0,
+                    layout,
                 },
             );
         }
         let embedded = map.get(&client).copied().expect("the window was just saved");
+        let panel = match ensure_panel(host, embedded.panel, layout.panel) {
+            Ok(panel) => panel,
+            Err(error) => {
+                restore_one(client, embedded);
+                map.remove(&client);
+                return Err(error);
+            }
+        };
+        let embedded = Embedded { panel, ..embedded };
 
-        let result = make_child(client, host)
+        let result = make_child(client, panel)
             .and_then(|()| ensure_clip_styles(host))
-            .and_then(|()| set_rect(client, layout.game, layout.show))
-            .and_then(|()| update_clip(host, client, embedded, layout));
+            .and_then(|()| ensure_clip_styles(panel))
+            .and_then(|()| set_rect(client, layout.game, layout.show));
         if let Err(error) = result {
             restore_one(client, embedded);
             map.remove(&client);
             return Err(error);
         }
         if let Some(entry) = map.get_mut(&client) {
+            entry.panel = panel;
             entry.layout = layout;
         }
 
@@ -946,8 +1031,13 @@ mod imp {
         // their saved state and are hidden, not destroyed or left on the desktop.
         let others: Vec<Hwnd> = map.keys().copied().filter(|other| *other != client).collect();
         for other in others {
-            unsafe {
-                ShowWindow(other, SW_HIDE);
+            if let Some(other_embedded) = map.get(&other).copied() {
+                unsafe {
+                    ShowWindow(other, SW_HIDE);
+                    if other_embedded.panel != 0 {
+                        ShowWindow(other_embedded.panel, SW_HIDE);
+                    }
+                }
             }
         }
         Ok(())
@@ -969,7 +1059,9 @@ mod imp {
             return Ok(());
         };
         if unsafe { IsWindow(client) } == 0 {
-            lock().remove(&client);
+            if let Some(removed) = lock().remove(&client) {
+                destroy_panel(removed.panel);
+            }
             return Ok(());
         }
         let mut owner = 0;
@@ -991,9 +1083,21 @@ mod imp {
             native_width,
             native_height,
         )?;
+        let panel = ensure_panel(embedded.host, embedded.panel, layout.panel)?;
+        let embedded = Embedded { panel, ..embedded };
+        if unsafe { GetParent(client) } != panel {
+            if let Err(error) = make_child(client, panel) {
+                restore_one(client, embedded);
+                lock().remove(&client);
+                return Err(error);
+            }
+        }
+        if let Some(entry) = lock().get_mut(&client) {
+            entry.panel = panel;
+        }
         let result = ensure_clip_styles(embedded.host)
-            .and_then(|()| set_rect(client, layout.game, layout.show))
-            .and_then(|()| update_clip(embedded.host, client, embedded, layout));
+            .and_then(|()| ensure_clip_styles(panel))
+            .and_then(|()| set_rect(client, layout.game, layout.show));
         if result.is_ok() {
             if let Some(entry) = lock().get_mut(&client) {
                 entry.layout = layout;
@@ -1004,10 +1108,15 @@ mod imp {
 
     pub fn hide(client: Hwnd) {
         // Don't hide a game whose embedding failed and which is still a normal
-        // top-level window.
-        if lock().contains_key(&client) && unsafe { IsWindow(client) } != 0 {
-            unsafe {
-                ShowWindow(client, SW_HIDE);
+        // top-level window. Hide its panel too, including the black letterbox.
+        if let Some(embedded) = lock().get(&client).copied() {
+            if unsafe { IsWindow(client) } != 0 {
+                unsafe {
+                    ShowWindow(client, SW_HIDE);
+                    if embedded.panel != 0 {
+                        ShowWindow(embedded.panel, SW_HIDE);
+                    }
+                }
             }
         }
     }
