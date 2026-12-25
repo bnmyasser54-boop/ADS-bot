@@ -6,12 +6,13 @@ import { Gamepad2, MousePointer2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ClientState } from "@/lib/bridge/data";
 import { gameWindowCall, hideGameWindow } from "@/lib/game-window";
+import { cn } from "@/lib/utils";
 
 interface GamePanelProps {
   client: ClientState | null;
   /** A dialog or another account is in front; don't leave a native window over it. */
   suspended: boolean;
-  /** Keep the requested frame size instead of filling the panel. */
+  /** Resize the black frame to the requested game size instead of filling the viewport. */
   nativeView: boolean;
   nativeWidth: number;
   nativeHeight: number;
@@ -28,6 +29,7 @@ const message = (cause: unknown) => (cause instanceof Error ? cause.message : St
 
 /** The native game window, positioned over this element by the desktop app. */
 export function GamePanel({ client, suspended, nativeView, nativeWidth, nativeHeight }: GamePanelProps) {
+  const viewport = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const [windows, setWindows] = useState(false);
   const [embedded, setEmbedded] = useState(false);
@@ -55,6 +57,7 @@ export function GamePanel({ client, suspended, nativeView, nativeWidth, nativeHe
 
   useEffect(() => {
     const element = area.current;
+    const viewportElement = viewport.current;
     let disposed = false;
     let embeddedHere = false;
     let starting: Promise<void> | null = null;
@@ -131,6 +134,12 @@ export function GamePanel({ client, suspended, nativeView, nativeWidth, nativeHe
     void embed();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
     observer?.observe(element);
+    // A fixed-size native frame does not resize when its viewport moves or
+    // recenters, so observe the viewport as well as the frame itself.
+    if (viewportElement) {
+      observer?.observe(viewportElement);
+      viewportElement.addEventListener("scroll", schedule, { passive: true });
+    }
     window.addEventListener("resize", schedule);
     document.addEventListener("scroll", schedule, true);
 
@@ -155,6 +164,7 @@ export function GamePanel({ client, suspended, nativeView, nativeWidth, nativeHe
       if (frame !== null) cancelAnimationFrame(frame);
       window.removeEventListener("resize", schedule);
       document.removeEventListener("scroll", schedule, true);
+      viewportElement?.removeEventListener("scroll", schedule);
       unlisten.forEach((stop) => stop());
       hideGameWindow(handle);
     };
@@ -209,23 +219,45 @@ export function GamePanel({ client, suspended, nativeView, nativeWidth, nativeHe
       )}
 
       <div
-        ref={area}
-        aria-label="Embedded game window"
-        className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-black"
-      >
-        {!embedded && (
-          <div className="absolute inset-0 grid place-items-center p-6 text-center">
-            <div className="max-w-md">
-              <Gamepad2 className="mx-auto mb-3 size-8 text-muted-foreground" aria-hidden="true" />
-              <p className="text-sm text-muted-foreground">{explanation}</p>
-              {error && (
-                <Button variant="outline" size="sm" className="mt-4" onClick={() => setAttempt((value) => value + 1)}>
-                  Try again
-                </Button>
-              )}
-            </div>
-          </div>
+        ref={viewport}
+        className={cn(
+          "relative min-h-0 flex-1 rounded-xl border border-border",
+          nativeView ? "overflow-auto bg-background" : "overflow-hidden bg-black",
         )}
+      >
+        <div
+          className={cn("flex h-full w-full", nativeView && "items-center justify-center")}
+          style={nativeView ? { minWidth: nativeWidth, minHeight: nativeHeight } : undefined}
+        >
+          <div
+            ref={area}
+            aria-label="Embedded game window"
+            className={cn(
+              "relative overflow-hidden rounded-xl border border-border bg-black",
+              nativeView ? "shrink-0" : "h-full w-full",
+            )}
+            style={nativeView ? { width: nativeWidth, height: nativeHeight } : undefined}
+          >
+            {!embedded && (
+              <div className="absolute inset-0 grid place-items-center p-6 text-center">
+                <div className="max-w-md">
+                  <Gamepad2 className="mx-auto mb-3 size-8 text-muted-foreground" aria-hidden="true" />
+                  <p className="text-sm text-muted-foreground">{explanation}</p>
+                  {error && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-4"
+                      onClick={() => setAttempt((value) => value + 1)}
+                    >
+                      Try again
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -111,7 +111,7 @@ export function SettingsView({ settings, onChange, onManageConnection }: Setting
             </Row>
             <Row
               title="Frame height"
-              description="Use the same entered size as the game's own client when matching the view."
+              description="Use the same height as the game's own client for an uncropped view."
             >
               {(id) => (
                 <NumberField

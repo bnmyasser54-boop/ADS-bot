@@ -80,6 +80,8 @@ mod imp {
     const SWP_NOACTIVATE: u32 = 0x0010;
     const SWP_FRAMECHANGED: u32 = 0x0020;
 
+    const WM_ERASEBKGND: u32 = 0x0014;
+
     const DPI_HOSTING_BEHAVIOR_INVALID: i32 = -1;
     const DPI_HOSTING_BEHAVIOR_MIXED: i32 = 1;
     const BLACK_BRUSH: i32 = 4;
@@ -148,6 +150,8 @@ mod imp {
         fn SetThreadDpiHostingBehavior(behavior: i32) -> i32;
         fn GetAwarenessFromDpiAwarenessContext(context: isize) -> i32;
         fn GetClientRect(window: Hwnd, rect: *mut Rect) -> i32;
+        fn FillRect(dc: Hwnd, rect: *const Rect, brush: Hwnd) -> i32;
+        fn InvalidateRect(window: Hwnd, rect: *const Rect, erase: i32) -> i32;
         fn IsIconic(window: Hwnd) -> i32;
         fn IsZoomed(window: Hwnd) -> i32;
     }
@@ -217,6 +221,21 @@ mod imp {
         wparam: usize,
         lparam: isize,
     ) -> isize {
+        // The Hub is a transparent WebView2 window. Do not rely on the HTML
+        // background showing through the native panel: paint its uncovered
+        // client area explicitly so letterbox/edge pixels stay opaque black.
+        if message == WM_ERASEBKGND && wparam != 0 {
+            let mut client = Rect::default();
+            if unsafe { GetClientRect(window, &mut client) } != 0 {
+                let brush = unsafe { GetStockObject(BLACK_BRUSH) };
+                if brush != 0 {
+                    unsafe {
+                        FillRect(wparam as Hwnd, &client, brush);
+                    }
+                }
+            }
+            return 1;
+        }
         unsafe { DefWindowProcW(window, message, wparam, lparam) }
     }
 
@@ -335,6 +354,11 @@ mod imp {
                 destroy_panel(panel);
             }
             return Err(error);
+        }
+        // SetWindowPos does not always invalidate the uncovered background
+        // when only the panel changes size. Request an explicit black erase.
+        unsafe {
+            InvalidateRect(panel, std::ptr::null(), 1);
         }
         Ok(panel)
     }
