@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -40,6 +41,7 @@ internal sealed class GameClient
             Game.Clientless ? "clientless"
             : ClientManager.IsRunning ? "client"
             : "none";
+        var process = ClientProcess();
         return new
         {
             Mode = mode,
@@ -47,7 +49,51 @@ internal sealed class GameClient
             Version = version == null
                 ? ""
                 : ((1000 + version.Version) / 1000m).ToString("0.000", CultureInfo.InvariantCulture),
+            // A HWND is a pointer, so send it as text rather than a JSON number.
+            ProcessId = ProcessId(process),
+            Window = WindowHandle(process),
         };
+    }
+
+    /// <summary>ClientManager keeps its process private; the other versions we support have the same field.</summary>
+    private static Process ClientProcess()
+    {
+        try
+        {
+            return Upstream.ClientProcess.Get<Process>();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static int ProcessId(Process process)
+    {
+        try
+        {
+            return process == null || process.HasExited ? 0 : process.Id;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private static string WindowHandle(Process process)
+    {
+        try
+        {
+            if (process == null || process.HasExited)
+                return null;
+            var handle = process.MainWindowHandle;
+            return handle == IntPtr.Zero ? null : handle.ToString();
+        }
+        catch
+        {
+            // The client can exit or still be creating its window between reads.
+            return null;
+        }
     }
 
     public async Task<Reply> StartAsync()

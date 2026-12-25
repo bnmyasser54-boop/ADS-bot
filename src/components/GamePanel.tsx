@@ -1,0 +1,199 @@
+import { useEffect, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Gamepad2, MousePointer2 } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import type { ClientState } from "@/lib/bridge/data";
+import { gameWindowCall, hideGameWindow } from "@/lib/game-window";
+
+interface GamePanelProps {
+  client: ClientState | null;
+  /** A dialog or another account is in front; don't leave a native window over it. */
+  suspended: boolean;
+}
+
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+
+/** The native game window, positioned over this element by the desktop app. */
+export function GamePanel({ client, suspended }: GamePanelProps) {
+  const area = useRef<HTMLDivElement>(null);
+  const [windows, setWindows] = useState(false);
+  const [embedded, setEmbedded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  const handle = client?.window ?? null;
+  const processId = client?.processId ?? 0;
+  const mode = client?.mode ?? "none";
+  const canEmbed = windows && !suspended && mode === "client" && handle !== null && processId > 0;
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let live = true;
+    void gameWindowCall<boolean>("game_window_supported", {})
+      .then((supported) => {
+        if (live) setWindows(supported);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const element = area.current;
+    let disposed = false;
+    let embeddedHere = false;
+    let starting: Promise<void> | null = null;
+    let frame: number | null = null;
+    const unlisten: (() => void)[] = [];
+    setEmbedded(false);
+    setError(null);
+
+    if (!canEmbed || !element || !handle) {
+      return () => {
+        disposed = true;
+        hideGameWindow(handle);
+      };
+    }
+
+    const rect = (): Rect | null => {
+      const bounds = element.getBoundingClientRect();
+      if (bounds.width < 2 || bounds.height < 2) return null;
+      return { x: bounds.left, y: bounds.top, width: bounds.width, height: bounds.height };
+    };
+
+    const embed = (): Promise<void> => {
+      if (starting) return starting;
+      starting = (async () => {
+        const bounds = rect();
+        if (!bounds || disposed) return;
+        await gameWindowCall("embed_game_window", { window: handle, processId, ...bounds });
+        if (!disposed) {
+          embeddedHere = true;
+          setEmbedded(true);
+          setError(null);
+        }
+      })()
+        .catch((cause) => {
+          if (!disposed) setError(message(cause));
+        })
+        .finally(() => {
+          starting = null;
+        });
+      return starting;
+    };
+
+    const move = async () => {
+      if (!embeddedHere) return embed();
+      const bounds = rect();
+      if (!bounds || disposed) return;
+      await gameWindowCall("move_game_window", { window: handle, ...bounds });
+    };
+
+    const schedule = () => {
+      if (frame !== null || disposed) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        void move().catch((cause) => {
+          if (!disposed) setError(message(cause));
+        });
+      });
+    };
+
+    void embed();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    observer?.observe(element);
+    window.addEventListener("resize", schedule);
+    document.addEventListener("scroll", schedule, true);
+
+    if (isTauri()) {
+      const appWindow = getCurrentWindow();
+      void Promise.all([appWindow.onResized(schedule), appWindow.onMoved(schedule)])
+        .then(([stopResize, stopMove]) => {
+          if (disposed) {
+            stopResize();
+            stopMove();
+          } else {
+            unlisten.push(stopResize, stopMove);
+          }
+        })
+        .catch(() => undefined);
+    }
+
+    return () => {
+      disposed = true;
+      embeddedHere = false;
+      observer?.disconnect();
+      if (frame !== null) cancelAnimationFrame(frame);
+      window.removeEventListener("resize", schedule);
+      document.removeEventListener("scroll", schedule, true);
+      unlisten.forEach((stop) => stop());
+      hideGameWindow(handle);
+    };
+  }, [canEmbed, handle, processId, attempt]);
+
+  const focus = async () => {
+    if (!handle) return;
+    try {
+      await gameWindowCall("focus_game_window", { window: handle });
+    } catch (cause) {
+      setError(message(cause));
+    }
+  };
+
+  const explanation = error ?? emptyMessage(windows, mode, canEmbed, suspended);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-1">
+        <div>
+          <h2 className="text-[15px] font-semibold">Game</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Click the game to use its keyboard and mouse. Leaving Actions hides it here.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => void focus()} disabled={!embedded}>
+          <MousePointer2 /> Focus game
+        </Button>
+      </div>
+
+      <div
+        ref={area}
+        aria-label="Embedded game window"
+        className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-black"
+      >
+        {!embedded && (
+          <div className="absolute inset-0 grid place-items-center p-6 text-center">
+            <div className="max-w-md">
+              <Gamepad2 className="mx-auto mb-3 size-8 text-muted-foreground" aria-hidden="true" />
+              <p className="text-sm text-muted-foreground">{explanation}</p>
+              {error && (
+                <Button variant="outline" size="sm" className="mt-4" onClick={() => setAttempt((value) => value + 1)}>
+                  Try again
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function emptyMessage(windows: boolean, mode: ClientState["mode"] | "none", canEmbed: boolean, suspended: boolean) {
+  if (suspended) return "The game is hidden while a dialog is open.";
+  if (!windows) return "The embedded game window works in the Windows desktop app. The Commands tab still works here.";
+  if (mode === "clientless") return "This account is in clientless mode, which has no game window. Choose a client in General.";
+  if (mode === "none") return "Start the client from the General page to play here.";
+  if (canEmbed) return "Opening the game window…";
+  return "Waiting for the game window. If it stays here, update RSBot.WebBridge.dll.";
+}

@@ -189,7 +189,7 @@ export function emptyConfig(): BotConfig {
 
 export function emptyData(): BotData {
   return {
-    client: { mode: "none", visible: false, version: "" },
+    client: { mode: "none", visible: false, version: "", window: null, processId: 0 },
     vitals: null,
     accounts: [],
     queue: null,

@@ -1,3 +1,4 @@
+mod game_window;
 mod net;
 mod plugins;
 
@@ -140,13 +141,28 @@ fn launch_bot(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         // A second launch focuses the window that is already open.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app)
         }))
         .plugin(plugins::system_tray::init())
-        .invoke_handler(tauri::generate_handler![bridge_request, launch_bot])
-        .run(tauri::generate_context!())
-        .expect("error while running OasisBot Hub");
+        .invoke_handler(tauri::generate_handler![
+            bridge_request,
+            launch_bot,
+            game_window::game_window_supported,
+            game_window::embed_game_window,
+            game_window::move_game_window,
+            game_window::hide_game_window,
+            game_window::focus_game_window
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building OasisBot Hub");
+    app.run(|_, event| {
+        if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
+            // A child window belongs to the hub's window; put the game back
+            // before Windows destroys that window during shutdown.
+            game_window::restore_all();
+        }
+    });
 }

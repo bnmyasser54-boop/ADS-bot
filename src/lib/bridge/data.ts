@@ -36,6 +36,10 @@ export interface ClientState {
   mode: "none" | "client" | "clientless";
   visible: boolean;
   version: string;
+  /** The native game window, as a decimal HWND string. Null while it has no window yet. */
+  window: string | null;
+  /** The process that owns `window`; zero when there is no client process. */
+  processId: number;
 }
 
 export interface Vitals {

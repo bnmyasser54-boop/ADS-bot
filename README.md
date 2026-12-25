@@ -42,6 +42,8 @@ OasisBot-Hub.exe  ──HTTP, 127.0.0.1:7710-7799──►  RSBot.WebBridge.dll 
 
 لازم الـ exe والـ DLL يكونوا من نفس الإصدار. لو البلجن قديم، الـ Hub بيقفل الصفحة اللي إعداداتها ناقصة بدل ما يخمّن.
 
+صفحة **Actions** فيها تاب **Game** بيعرض نافذة اللعبة جوه الـ Hub على الويندوز، مع تاب **Commands** للأوامر القديمة. اللعبة بتختفي لما تروّح صفحة تانية، وترجع لما ترجع. عشان الميزة دي تشتغل محتاج الـ exe الجديد والـ `RSBot.WebBridge.dll` الجديد مع بعض.
+
 ## الـ workflows
 
 | الملف | بيعمل build لإيه | الناتج في Artifacts | الـ tag اللي بيعمل release |
@@ -62,10 +64,12 @@ OasisBot-Hub.exe  ──HTTP, 127.0.0.1:7710-7799──►  RSBot.WebBridge.dll 
 | الأكونتات والبورتات | `src/hooks/use-accounts.ts` |
 | الكلام مع البلجن | `src/lib/bridge/http-bridge.ts` |
 | تشغيل البوت من الـ exe | `src-tauri/src/lib.rs` |
+| تثبيت نافذة اللعبة جوه Actions | `src-tauri/src/game_window.rs`، وواجهة `src/components/GamePanel.tsx` |
 | اسم البرنامج والنافذة والـ installer | `src-tauri/tauri.conf.json` |
 | أوامر البوت وكل الزراير | `bridge-plugin/RSBot.WebBridge/Services/BotActions.cs` |
 | قراءة وحفظ إعدادات البوت | `bridge-plugin/RSBot.WebBridge/Services/BotSettings.cs` |
 | البيانات اللي الصفحات بتعرضها | `bridge-plugin/RSBot.WebBridge/Services/BotData.cs` |
+| نافذة اللعبة والـ process بتوعها | `bridge-plugin/RSBot.WebBridge/Services/GameClient.cs` |
 | الوحوش والـ party على الخريطة، والـ HP بتاعهم | `bridge-plugin/RSBot.WebBridge/Services/Surroundings.cs` |
 | صور اللعبة (الأيقونات والخريطة) | `Pictures.cs` في نفس الفولدر، و`src/lib/bridge/pictures.ts` في الـ Hub |
 | شكل خريطة الـ Dashboard | `src/lib/map-scene.ts`، وصفحة Map في `src/components/menus/WorldMap.tsx` |

@@ -1,0 +1,458 @@
+use tauri::{AppHandle, Manager};
+
+/// The game is a native Windows window. Keeping all of the Win32 code here
+/// leaves the web UI independent of it, and the browser build has a small stub.
+#[cfg(windows)]
+mod imp {
+    #![allow(non_snake_case)]
+
+    use std::collections::HashMap;
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    type Hwnd = isize;
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Rect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+
+    const GWL_STYLE: i32 = -16;
+    const GWL_EXSTYLE: i32 = -20;
+
+    const WS_POPUP: u32 = 0x8000_0000;
+    const WS_CHILD: u32 = 0x4000_0000;
+    const WS_CAPTION: u32 = 0x00c0_0000;
+    const WS_THICKFRAME: u32 = 0x0004_0000;
+    const WS_SYSMENU: u32 = 0x0008_0000;
+    const WS_MINIMIZEBOX: u32 = 0x0002_0000;
+    const WS_MAXIMIZEBOX: u32 = 0x0001_0000;
+    const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
+    const WS_CLIPCHILDREN: u32 = 0x0200_0000;
+
+    const WS_EX_TOPMOST: u32 = 0x0000_0008;
+    const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+    const WS_EX_APPWINDOW: u32 = 0x0004_0000;
+    const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+
+    const SW_HIDE: i32 = 0;
+    const SW_SHOW: i32 = 5;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
+    const SWP_SHOWWINDOW: u32 = 0x0040;
+    const SWP_HIDEWINDOW: u32 = 0x0080;
+    const HWND_TOP: Hwnd = 0;
+    const HWND_TOPMOST: Hwnd = -1;
+    const HWND_NOTOPMOST: Hwnd = -2;
+
+    extern "system" {
+        fn GetWindowLongPtrW(window: Hwnd, index: i32) -> isize;
+        fn SetWindowLongPtrW(window: Hwnd, index: i32, value: isize) -> isize;
+        fn GetParent(window: Hwnd) -> Hwnd;
+        fn SetParent(window: Hwnd, parent: Hwnd) -> Hwnd;
+        fn IsWindow(window: Hwnd) -> i32;
+        fn IsWindowVisible(window: Hwnd) -> i32;
+        fn GetWindowThreadProcessId(window: Hwnd, process_id: *mut u32) -> u32;
+        fn GetWindowRect(window: Hwnd, rect: *mut Rect) -> i32;
+        fn SetWindowPos(
+            window: Hwnd,
+            after: Hwnd,
+            x: i32,
+            y: i32,
+            width: i32,
+            height: i32,
+            flags: u32,
+        ) -> i32;
+        fn ShowWindow(window: Hwnd, command: i32) -> i32;
+        fn SetForegroundWindow(window: Hwnd) -> i32;
+        fn SetFocus(window: Hwnd) -> Hwnd;
+        fn GetFocus() -> Hwnd;
+    }
+
+    #[derive(Clone, Copy)]
+    struct Original {
+        parent: Hwnd,
+        style: u32,
+        exstyle: u32,
+        rect: Rect,
+        visible: bool,
+    }
+
+    #[derive(Clone, Copy)]
+    struct Embedded {
+        host: Hwnd,
+        process_id: u32,
+        original: Original,
+    }
+
+    static WINDOWS: OnceLock<Mutex<HashMap<Hwnd, Embedded>>> = OnceLock::new();
+
+    fn windows() -> &'static Mutex<HashMap<Hwnd, Embedded>> {
+        WINDOWS.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    fn lock() -> MutexGuard<'static, HashMap<Hwnd, Embedded>> {
+        windows().lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    fn failure(what: &str) -> String {
+        format!("{what}: {}", std::io::Error::last_os_error())
+    }
+
+    fn validate(host: Hwnd, client: Hwnd, process_id: u32) -> Result<(), String> {
+        if host == 0 || client == 0 || host == client {
+            return Err("The hub and game windows weren't both supplied.".into());
+        }
+        if process_id == 0 {
+            return Err("The bot hasn't reported a game process yet.".into());
+        }
+        if unsafe { IsWindow(host) } == 0 || unsafe { IsWindow(client) } == 0 {
+            return Err("The game window isn't open anymore.".into());
+        }
+        let mut owner = 0;
+        unsafe {
+            GetWindowThreadProcessId(client, &mut owner);
+        }
+        if owner != process_id {
+            return Err("The game window belongs to a different process.".into());
+        }
+        Ok(())
+    }
+
+    fn original(client: Hwnd) -> Result<Original, String> {
+        let mut rect = Rect::default();
+        if unsafe { GetWindowRect(client, &mut rect) } == 0 {
+            return Err(failure("Couldn't read the game window's size"));
+        }
+        Ok(Original {
+            parent: unsafe { GetParent(client) },
+            style: unsafe { GetWindowLongPtrW(client, GWL_STYLE) } as u32,
+            exstyle: unsafe { GetWindowLongPtrW(client, GWL_EXSTYLE) } as u32,
+            rect,
+            visible: unsafe { IsWindowVisible(client) } != 0,
+        })
+    }
+
+    /// SetParent does not change these styles by itself. In particular, clear
+    /// WS_POPUP and set WS_CHILD before changing a top-level window's parent.
+    fn make_child(client: Hwnd, host: Hwnd) -> Result<(), String> {
+        let style = unsafe { GetWindowLongPtrW(client, GWL_STYLE) } as u32;
+        let exstyle = unsafe { GetWindowLongPtrW(client, GWL_EXSTYLE) } as u32;
+        let child_style = (style
+            & !(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX))
+            | WS_CHILD
+            | WS_CLIPSIBLINGS
+            | WS_CLIPCHILDREN;
+        let child_exstyle = exstyle & !(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_APPWINDOW | WS_EX_NOACTIVATE);
+        unsafe {
+            SetWindowLongPtrW(client, GWL_STYLE, child_style as isize);
+            SetWindowLongPtrW(client, GWL_EXSTYLE, child_exstyle as isize);
+            SetParent(client, host);
+        }
+        let actual_style = unsafe { GetWindowLongPtrW(client, GWL_STYLE) } as u32;
+        if unsafe { GetParent(client) } != host || actual_style & WS_CHILD == 0 || actual_style & WS_POPUP != 0 {
+            return Err(failure("Windows refused to make the game a child window"));
+        }
+        Ok(())
+    }
+
+    fn scaled_rect(
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        scale: f64,
+    ) -> Result<(i32, i32, i32, i32), String> {
+        if ![x, y, width, height, scale].iter().all(|value| value.is_finite())
+            || scale <= 0.0
+            || width <= 0.0
+            || height <= 0.0
+        {
+            return Err("The game area has no usable size.".into());
+        }
+        let convert = |value: f64| -> Result<i32, String> {
+            let scaled = (value * scale).round();
+            if scaled < i32::MIN as f64 || scaled > i32::MAX as f64 {
+                Err("The game area is outside the window's coordinate range.".into())
+            } else {
+                Ok(scaled as i32)
+            }
+        };
+        let (x, y, width, height) = (convert(x)?, convert(y)?, convert(width)?, convert(height)?);
+        if width < 1 || height < 1 {
+            return Err("The game area is too small.".into());
+        }
+        Ok((x, y, width, height))
+    }
+
+    fn set_rect(client: Hwnd, rect: (i32, i32, i32, i32), show: bool) -> Result<(), String> {
+        let (x, y, width, height) = rect;
+        let flags = SWP_NOACTIVATE
+            | SWP_FRAMECHANGED
+            | if show { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
+        if unsafe { SetWindowPos(client, HWND_TOP, x, y, width, height, flags) } == 0 {
+            return Err(failure("Couldn't place the game window"));
+        }
+        Ok(())
+    }
+
+    fn restore_one(client: Hwnd, embedded: Embedded) {
+        if unsafe { IsWindow(client) } == 0 {
+            return;
+        }
+        let original = embedded.original;
+        unsafe {
+            // When returning to the desktop, SetParent must happen before the
+            // original popup style is put back.
+            SetParent(client, original.parent);
+            SetWindowLongPtrW(client, GWL_STYLE, original.style as isize);
+            SetWindowLongPtrW(client, GWL_EXSTYLE, original.exstyle as isize);
+            let after = if original.exstyle & WS_EX_TOPMOST != 0 {
+                HWND_TOPMOST
+            } else {
+                HWND_NOTOPMOST
+            };
+            SetWindowPos(
+                client,
+                after,
+                original.rect.left,
+                original.rect.top,
+                original.rect.right - original.rect.left,
+                original.rect.bottom - original.rect.top,
+                SWP_FRAMECHANGED
+                    | if original.visible { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW },
+            );
+            ShowWindow(client, if original.visible { SW_SHOW } else { SW_HIDE });
+        }
+    }
+
+    pub fn embed(
+        host: Hwnd,
+        client: Hwnd,
+        process_id: u32,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        scale: f64,
+    ) -> Result<(), String> {
+        validate(host, client, process_id)?;
+        let rect = scaled_rect(x, y, width, height, scale)?;
+        let mut map = lock();
+
+        // A reused HWND must not inherit the old window's saved state.
+        if let Some(old) = map.get(&client).copied() {
+            if old.host != host || old.process_id != process_id {
+                restore_one(client, old);
+                map.remove(&client);
+            }
+        }
+        if !map.contains_key(&client) {
+            let saved = original(client)?;
+            map.insert(
+                client,
+                Embedded {
+                    host,
+                    process_id,
+                    original: saved,
+                },
+            );
+        }
+        let embedded = map.get(&client).copied().expect("the window was just saved");
+
+        let result = make_child(client, host).and_then(|()| set_rect(client, rect, true));
+        if let Err(error) = result {
+            restore_one(client, embedded);
+            map.remove(&client);
+            return Err(error);
+        }
+
+        // Only the active account's game stays inside the hub. The others keep
+        // their saved state and are hidden, not destroyed or left on the desktop.
+        let others: Vec<Hwnd> = map.keys().copied().filter(|other| *other != client).collect();
+        for other in others {
+            unsafe {
+                ShowWindow(other, SW_HIDE);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn place(
+        client: Hwnd,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        scale: f64,
+    ) -> Result<(), String> {
+        let embedded = lock().get(&client).copied();
+        let Some(embedded) = embedded else {
+            return Ok(());
+        };
+        if unsafe { IsWindow(client) } == 0 {
+            lock().remove(&client);
+            return Ok(());
+        }
+        let mut owner = 0;
+        unsafe {
+            GetWindowThreadProcessId(client, &mut owner);
+        }
+        if owner != embedded.process_id {
+            lock().remove(&client);
+            return Ok(());
+        }
+        let rect = scaled_rect(x, y, width, height, scale)?;
+        set_rect(client, rect, unsafe { IsWindowVisible(client) } != 0)
+    }
+
+    pub fn hide(client: Hwnd) {
+        // Don't hide a game whose embedding failed and which is still a normal
+        // top-level window.
+        if lock().contains_key(&client) && unsafe { IsWindow(client) } != 0 {
+            unsafe {
+                ShowWindow(client, SW_HIDE);
+            }
+        }
+    }
+
+    pub fn focus(client: Hwnd) -> Result<(), String> {
+        let embedded = lock().get(&client).copied();
+        let Some(embedded) = embedded else {
+            return Err("The game isn't embedded in this page.".into());
+        };
+        if unsafe { IsWindow(client) } == 0 {
+            return Err("The game window isn't open anymore.".into());
+        }
+        if unsafe { SetForegroundWindow(embedded.host) } == 0 {
+            return Err(failure("Couldn't bring the hub to the front"));
+        }
+        unsafe {
+            SetFocus(client);
+        }
+        if unsafe { GetFocus() } != client {
+            return Err(failure("Couldn't give the game keyboard focus"));
+        }
+        Ok(())
+    }
+
+    pub fn restore_all() {
+        let saved: Vec<(Hwnd, Embedded)> = {
+            let mut map = lock();
+            map.drain().collect()
+        };
+        for (client, embedded) in saved {
+            restore_one(client, embedded);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    pub fn embed(
+        _host: isize,
+        _client: isize,
+        _process_id: u32,
+        _x: f64,
+        _y: f64,
+        _width: f64,
+        _height: f64,
+        _scale: f64,
+    ) -> Result<(), String> {
+        Err("Embedding the game works only in the Windows desktop app.".into())
+    }
+    pub fn place(
+        _client: isize,
+        _x: f64,
+        _y: f64,
+        _width: f64,
+        _height: f64,
+        _scale: f64,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+    pub fn hide(_client: isize) {}
+    pub fn focus(_client: isize) -> Result<(), String> {
+        Err("Embedding the game works only in the Windows desktop app.".into())
+    }
+    pub fn restore_all() {}
+}
+
+#[cfg(windows)]
+fn host(app: &AppHandle) -> Result<(isize, f64), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "The hub's main window isn't open.".to_string())?;
+    let hwnd = window
+        .hwnd()
+        .map_err(|error| format!("Couldn't read the hub's native window: {error}"))?;
+    let scale = window.scale_factor().unwrap_or(1.0);
+    Ok((hwnd.0 as isize, if scale.is_finite() && scale > 0.0 { scale } else { 1.0 }))
+}
+
+#[cfg(not(windows))]
+fn host(_app: &AppHandle) -> Result<(isize, f64), String> {
+    Err("Embedding the game works only in the Windows desktop app.".into())
+}
+
+fn parse_window(value: &str) -> Result<isize, String> {
+    let handle = value
+        .parse::<isize>()
+        .map_err(|_| "The bot sent an invalid game window handle.".to_string())?;
+    if handle == 0 {
+        return Err("The bot sent an empty game window handle.".into());
+    }
+    Ok(handle)
+}
+
+#[tauri::command]
+pub fn game_window_supported() -> bool {
+    cfg!(windows)
+}
+
+#[tauri::command]
+pub fn embed_game_window(
+    app: AppHandle,
+    window: String,
+    process_id: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    let (host, scale) = host(&app)?;
+    imp::embed(host, parse_window(&window)?, process_id, x, y, width, height, scale)
+}
+
+#[tauri::command]
+pub fn move_game_window(
+    app: AppHandle,
+    window: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    let (_, scale) = host(&app)?;
+    imp::place(parse_window(&window)?, x, y, width, height, scale)
+}
+
+#[tauri::command]
+pub fn hide_game_window(window: String) -> Result<(), String> {
+    imp::hide(parse_window(&window)?);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn focus_game_window(window: String) -> Result<(), String> {
+    imp::focus(parse_window(&window)?)
+}
+
+/// Called before the tray quit or the event loop exits, so a child window never
+/// takes the game process down with the hub's window.
+pub fn restore_all() {
+    imp::restore_all();
+}

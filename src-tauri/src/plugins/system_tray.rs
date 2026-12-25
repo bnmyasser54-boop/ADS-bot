@@ -37,7 +37,10 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 })
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_main_window(app),
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        crate::game_window::restore_all();
+                        app.exit(0);
+                    }
                     _ => {}
                 })
                 .build(app)?;

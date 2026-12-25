@@ -143,7 +143,13 @@ export default function App() {
       />
 
       <div className="min-h-0 flex-1">
-        <AccountApp key={active.id} account={active} onUpdate={(change) => update(active.id, change)} onSummary={reportActive} />
+        <AccountApp
+          key={active.id}
+          account={active}
+          onUpdate={(change) => update(active.id, change)}
+          onSummary={reportActive}
+          suspendGame={dialog !== null || removing !== null}
+        />
       </div>
 
       {dialog && (dialog.mode === "add" || editing) && (
@@ -178,10 +184,11 @@ interface AccountAppProps {
   account: Account;
   onUpdate: (change: AccountChange) => void;
   onSummary: (signal: AccountSignal) => void;
+  suspendGame: boolean;
 }
 
 /** One account's full hub. Remounted when its tab becomes active. */
-function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
+function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppProps) {
   const bridge = useBridge(account);
   const [view, navigate] = useView();
   const [connectionOpen, setConnectionOpen] = useState(false);
@@ -360,6 +367,8 @@ function AccountApp({ account, onUpdate, onSummary }: AccountAppProps) {
                       pending={pending}
                       lastRuns={lastRuns}
                       onRun={handleRun}
+                      client={data?.client ?? null}
+                      suspended={connectionOpen || stopOpen || suspendGame}
                     />
                   )}
                   {Menu && (

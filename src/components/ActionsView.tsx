@@ -1,9 +1,12 @@
-import type { ReactNode } from "react";
-import { Check, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Check, Gamepad2, ScrollText, X } from "lucide-react";
 
 import { CommandButton } from "@/components/CommandButton";
+import { GamePanel } from "@/components/GamePanel";
 import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import type { CommandRun } from "@/hooks/use-bridge";
+import type { ClientState } from "@/lib/bridge/data";
 import {
   BOT_COMMANDS,
   type BotCommand,
@@ -20,6 +23,8 @@ interface ActionsViewProps {
   pending: BotCommand[];
   lastRuns: Partial<Record<BotCommand, CommandRun>>;
   onRun: (command: BotCommand) => void;
+  client: ClientState | null;
+  suspended: boolean;
 }
 
 const VARIANTS = {
@@ -31,8 +36,30 @@ const VARIANTS = {
   show: "secondary",
 } as const;
 
+/** The game is the main page; the old command reference remains one click away. */
+export function ActionsView(props: ActionsViewProps) {
+  const [tab, setTab] = useState<"game" | "commands">("game");
+  return (
+    <div className={cn("mx-auto max-w-7xl", tab === "game" ? "flex h-full min-h-0 flex-col gap-3" : "")}>
+      <div className="flex shrink-0 gap-2 px-1">
+        <Button size="sm" variant={tab === "game" ? "secondary" : "ghost"} onClick={() => setTab("game")}>
+          <Gamepad2 /> Game
+        </Button>
+        <Button size="sm" variant={tab === "commands" ? "secondary" : "ghost"} onClick={() => setTab("commands")}>
+          <ScrollText /> Commands
+        </Button>
+      </div>
+      {tab === "game" ? (
+        <GamePanel client={props.client} suspended={props.suspended} />
+      ) : (
+        <CommandList {...props} />
+      )}
+    </div>
+  );
+}
+
 /** Every command in full: what it does and how to trigger it from inside the game. */
-export function ActionsView({ connection, status, pending, lastRuns, onRun }: ActionsViewProps) {
+function CommandList({ connection, status, pending, lastRuns, onRun }: ActionsViewProps) {
   return (
     <div className="mx-auto grid max-w-7xl gap-4">
       <p className="max-w-[62ch] px-1 text-muted-foreground">

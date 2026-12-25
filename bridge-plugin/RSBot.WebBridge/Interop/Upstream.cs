@@ -11,6 +11,8 @@ internal static class Upstream
 
     public static readonly Member GeneralPlugin = new("RSBot.General.GeneralPlugin", "Instance");
     public static readonly Member GeneralManager = new("RSBot.General.GeneralPlugin", "Manager");
+    // The hub uses this to put the right client's window inside its Actions page.
+    public static readonly Member ClientProcess = new("RSBot.Core.Components.ClientManager", "_process");
     public static readonly Member StartClient = new("RSBot.General.GeneralManager", "StartClientAsync", 0);
     public static readonly Member StartClientless = new("RSBot.General.GeneralManager", "StartClientlessAsync", 0);
     public static readonly Member GoClientless = new("RSBot.General.GeneralManager", "GoClientless", 0);
