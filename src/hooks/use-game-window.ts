@@ -36,8 +36,17 @@ export function useGameWindow({
   nativeWidth,
   nativeHeight,
 }: GameWindowOptions) {
-  const viewport = useRef<HTMLDivElement>(null);
-  const area = useRef<HTMLDivElement>(null);
+  // Callback refs publish the actual mounted nodes to state. An effect that
+  // merely reads a ref once can run while AnimatePresence still has the old
+  // page mounted (or before the new page has mounted), leaving Actions black.
+  const [viewportNode, setViewportNode] = useState<HTMLDivElement | null>(null);
+  const [areaNode, setAreaNode] = useState<HTMLDivElement | null>(null);
+  const viewport = useCallback((node: HTMLDivElement | null) => {
+    setViewportNode(node);
+  }, []);
+  const area = useCallback((node: HTMLDivElement | null) => {
+    setAreaNode(node);
+  }, []);
   const [windows, setWindows] = useState(false);
   const [embedded, setEmbedded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,8 +86,8 @@ export function useGameWindow({
   }, [handle]);
 
   useEffect(() => {
-    const element = area.current;
-    const viewportElement = viewport.current;
+    const element = areaNode;
+    const viewportElement = viewportNode;
     let disposed = false;
     let embeddedHere = false;
     let starting: Promise<void> | null = null;
@@ -215,12 +224,12 @@ export function useGameWindow({
       unlisten.forEach((stop) => stop());
       hideGameWindow(handle);
     };
-  }, [canEmbed, handle, processId, attempt, nativeView, nativeWidth, nativeHeight]);
+  }, [canEmbed, handle, processId, attempt, nativeView, nativeWidth, nativeHeight, areaNode, viewportNode]);
 
   // Measure overflow independently of embedding so the empty state and the
   // browser preview use the same no-scrollbar-when-it-fits behavior.
   useEffect(() => {
-    const element = viewport.current;
+    const element = viewportNode;
     if (!active || !element) {
       setFits(false);
       return;
@@ -245,7 +254,7 @@ export function useGameWindow({
       observer?.disconnect();
       window.removeEventListener("resize", sync);
     };
-  }, [active, nativeView, nativeWidth, nativeHeight]);
+  }, [active, nativeView, nativeWidth, nativeHeight, viewportNode]);
 
   // Fit the outer Hub window around the native frame when the complete frame
   // can fit on the current monitor. If it cannot, keep GamePanel's scrollbars
@@ -255,7 +264,7 @@ export function useGameWindow({
     let cancelled = false;
     const valid = () => !cancelled && fitRun.current === run;
 
-    if (!isTauri() || !active || !nativeView || !windows || !handle || suspended) {
+    if (!isTauri() || !active || !nativeView || !windows || !handle || suspended || !viewportNode) {
       return () => {
         cancelled = true;
       };
@@ -264,7 +273,15 @@ export function useGameWindow({
     const fit = async () => {
       try {
         const appWindow = getCurrentWindow();
-        if ((await appWindow.isMaximized()) || !valid()) return;
+        if (!valid()) return;
+        // A maximized Hub cannot be resized to the game with setSize. Restore
+        // it first; otherwise the full-screen black letterbox remains forever.
+        if (await appWindow.isMaximized()) {
+          if (!valid()) return;
+          await appWindow.unmaximize();
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 100));
+        }
+        if (!valid() || (await appWindow.isMaximized())) return;
         const monitor = await currentMonitor();
         if (!monitor || !valid()) return;
         const scale = await appWindow.scaleFactor();
@@ -276,7 +293,7 @@ export function useGameWindow({
         // Re-measure a few times, but never keep fighting a manual window resize.
         for (let pass = 0; pass < 3; pass += 1) {
           if (!valid()) return;
-          const viewportElement = viewport.current;
+          const viewportElement = viewportNode;
           if (!viewportElement) return;
           const bounds = viewportElement.getBoundingClientRect();
           // The viewport has a symmetric border and no padding. Its border-box
@@ -373,7 +390,7 @@ export function useGameWindow({
       cancelled = true;
       if (fitRun.current === run) fitRun.current += 1;
     };
-  }, [active, nativeView, nativeWidth, nativeHeight, handle, windows, suspended]);
+  }, [active, nativeView, nativeWidth, nativeHeight, handle, windows, suspended, viewportNode]);
 
   const focus = useCallback(async () => {
     if (!handle) return;

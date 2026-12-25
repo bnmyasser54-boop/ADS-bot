@@ -858,11 +858,21 @@ mod imp {
         })
     }
 
+    fn host_client_rect(host: Hwnd) -> Result<Rect, String> {
+        let mut rect = Rect::default();
+        if unsafe { GetClientRect(host, &mut rect) } == 0 {
+            Err(failure("Couldn't read the Hub client area"))
+        } else {
+            Ok(rect)
+        }
+    }
+
     /// Calculate a visible native panel and the game relative to it, all in
-    /// Hub-client device pixels. Native mode keeps the game at its entered
-    /// size. The Hub normally sizes itself around that frame; if the screen is
-    /// too small, the scrollable viewport remains the fallback and Windows
-    /// clips the child to the visible panel rather than exposing the desktop.
+    /// Hub-client device pixels. The panel covers the visible viewport, not
+    /// just the game frame: its black background therefore paints every
+    /// letterbox and uncovered pixel instead of relying on transparent WebView2
+    /// CSS. Native mode keeps the game at its entered size; Windows clips the
+    /// game child to that panel, including when the viewport is scrolled.
     fn make_layout(
         x: f64,
         y: f64,
@@ -874,6 +884,7 @@ mod imp {
         viewport_height: f64,
         scale: f64,
         origin: Point,
+        host_client: Rect,
         native_view: bool,
         native_width: f64,
         native_height: f64,
@@ -889,10 +900,12 @@ mod imp {
         viewport.right += origin.x;
         viewport.bottom += origin.y;
 
-        let visible = intersection(frame, viewport);
-        // Keep a valid rectangle even when a scroll position is temporarily
-        // outside the frame; show=false hides both native windows in that case.
-        let panel = visible.unwrap_or(frame);
+        // The black panel is the visible viewport, not the visible game frame.
+        // If the frame is outside the viewport, the game is merely clipped by
+        // this panel; the panel stays visible and opaque black. If the viewport
+        // itself is outside the Hub client, both native windows are hidden.
+        let visible_viewport = intersection(viewport, host_client);
+        let panel = visible_viewport.unwrap_or(viewport);
         let panel_width = panel.right - panel.left;
         let panel_height = panel.bottom - panel.top;
         let panel_local = Rect {
@@ -926,7 +939,7 @@ mod imp {
             panel,
             game,
             viewport,
-            show: visible.is_some(),
+            show: visible_viewport.is_some(),
         })
     }
 
@@ -1020,6 +1033,7 @@ mod imp {
         native_height: f64,
     ) -> Result<(), String> {
         validate(host, client, process_id)?;
+        let host_client = host_client_rect(host)?;
         let layout = make_layout(
             x,
             y,
@@ -1031,6 +1045,7 @@ mod imp {
             viewport_height,
             scale,
             webview_origin(host),
+            host_client,
             native_view,
             native_width,
             native_height,
@@ -1131,6 +1146,7 @@ mod imp {
             lock().remove(&client);
             return Ok(());
         }
+        let host_client = host_client_rect(embedded.host)?;
         let layout = make_layout(
             x,
             y,
@@ -1142,6 +1158,7 @@ mod imp {
             viewport_height,
             scale,
             webview_origin(embedded.host),
+            host_client,
             native_view,
             native_width,
             native_height,
@@ -1170,16 +1187,23 @@ mod imp {
     }
 
     pub fn hide(client: Hwnd) {
-        // Don't hide a game whose embedding failed and which is still a normal
-        // top-level window. Hide its panel too, including the black letterbox.
-        if let Some(embedded) = lock().get(&client).copied() {
-            if unsafe { IsWindow(client) } != 0 {
-                unsafe {
-                    ShowWindow(client, SW_HIDE);
-                    if embedded.panel != 0 {
-                        ShowWindow(embedded.panel, SW_HIDE);
-                    }
+        let embedded = lock().get(&client).copied();
+        let panel = embedded.map(|entry| entry.panel).unwrap_or(0);
+        if unsafe { IsWindow(client) } != 0 {
+            unsafe {
+                // This is also required after a failed embed removed the saved
+                // state: never leave a top-level game over the Hub or desktop.
+                ShowWindow(client, SW_HIDE);
+                let parent = GetParent(client);
+                if panel == 0 && parent != 0 && class_name(parent) == "OasisBotGamePanel" {
+                    ShowWindow(parent, SW_HIDE);
                 }
+            }
+        }
+        // Hide the black panel even if the game HWND was already destroyed.
+        if panel != 0 && unsafe { IsWindow(panel) } != 0 {
+            unsafe {
+                ShowWindow(panel, SW_HIDE);
             }
         }
     }
