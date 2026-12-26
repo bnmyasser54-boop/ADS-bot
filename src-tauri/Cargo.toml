@@ -20,6 +20,12 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 
+[target.'cfg(windows)'.dependencies]
+# Keep the native output backend out of non-Windows builds (CPAL needs ALSA
+# development files on Linux). Symphonia enables every format accepted by the
+# Hub's local-file picker, including MP3, WAV, Ogg, FLAC, M4A and AAC.
+rodio = { version = "0.20.1", default-features = false, features = ["symphonia-all"] }
+
 [profile.release]
 opt-level = "s"
 strip = true

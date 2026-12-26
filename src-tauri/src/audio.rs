@@ -2,251 +2,260 @@
 //!
 //! The web view is not a reliable audio output device in every elevated
 //! WebView2 installation. On Windows the Hub therefore hands the selected
-//! bytes to the Windows multimedia API instead of relying on HTMLAudioElement.
-//! Browser builds keep using their existing HTML audio path.
+//! bytes to a native WASAPI output stream instead of relying on
+//! HTMLAudioElement. Browser builds keep using their existing HTML audio path.
 
 #[cfg(windows)]
 mod imp {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink};
     use std::{
         collections::HashMap,
-        ffi::{c_void, OsStr},
-        fs,
-        path::{Path, PathBuf},
+        io::Cursor,
         sync::{
-            atomic::{AtomicU64, Ordering},
+            mpsc::{self, Receiver, RecvTimeoutError, Sender},
             Mutex, OnceLock,
         },
         thread,
         time::Duration,
     };
 
-    #[link(name = "winmm")]
-    extern "system" {
-        fn mciSendStringW(
-            command: *const u16,
-            return_string: *mut u16,
-            return_length: u32,
-            callback: *mut c_void,
-        ) -> u32;
-        fn mciGetErrorStringW(error: u32, string: *mut u16, length: u32) -> i32;
+    type Reply = Sender<Result<(), String>>;
+
+    enum Command {
+        Play {
+            playback_id: String,
+            audio_data: String,
+            volume: u32,
+            reply: Reply,
+        },
+        Stop {
+            playback_id: String,
+            reply: Reply,
+        },
+        SetVolume {
+            playback_id: String,
+            volume: u32,
+            reply: Reply,
+        },
     }
 
-    struct ActiveSound {
-        alias: String,
-        path: PathBuf,
+    struct Engine {
+        // OutputStream must stay alive for as long as its sinks are playing.
+        _stream: OutputStream,
+        handle: OutputStreamHandle,
+        active: HashMap<String, Sink>,
     }
 
-    fn active() -> &'static Mutex<HashMap<String, ActiveSound>> {
-        static ACTIVE: OnceLock<Mutex<HashMap<String, ActiveSound>>> = OnceLock::new();
-        ACTIVE.get_or_init(|| Mutex::new(HashMap::new()))
-    }
-
-    fn next_id() -> u64 {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    }
-
-    fn wide(value: &str) -> Vec<u16> {
-        value.encode_utf16().chain(std::iter::once(0)).collect()
-    }
-
-    fn error_text(error: u32) -> String {
-        let mut buffer = [0u16; 512];
-        let ok = unsafe {
-            mciGetErrorStringW(error, buffer.as_mut_ptr(), buffer.len() as u32)
-        };
-        if ok == 0 {
-            return format!("Windows audio error {error}");
-        }
-        let length = buffer.iter().position(|character| *character == 0).unwrap_or(buffer.len());
-        String::from_utf16_lossy(&buffer[..length])
-    }
-
-    /// Sends one MCI command. Output is only requested for status commands.
-    fn mci(command: &str, output: bool) -> Result<String, String> {
-        let command = wide(command);
-        let mut buffer = [0u16; 512];
-        let (return_string, return_length) = if output {
-            (buffer.as_mut_ptr(), buffer.len() as u32)
-        } else {
-            (std::ptr::null_mut(), 0)
-        };
-        let result = unsafe {
-            mciSendStringW(
-                command.as_ptr(),
-                return_string,
-                return_length,
-                std::ptr::null_mut(),
-            )
-        };
-        if result != 0 {
-            return Err(error_text(result));
-        }
-        if !output {
-            return Ok(String::new());
-        }
-        let length = buffer.iter().position(|character| *character == 0).unwrap_or(buffer.len());
-        Ok(String::from_utf16_lossy(&buffer[..length]).trim().to_string())
-    }
-
-    fn close_parts(alias: &str, path: &Path) {
-        let _ = mci(&format!("stop {alias}"), false);
-        let _ = mci(&format!("close {alias}"), false);
-        let _ = fs::remove_file(path);
-    }
-
-    fn extension(file_name: &str, mime_type: &str) -> String {
-        let from_name = Path::new(file_name)
-            .extension()
-            .and_then(OsStr::to_str)
-            .unwrap_or("");
-        let source = if from_name.is_empty() { mime_type } else { from_name };
-        let source = source.to_ascii_lowercase();
-        let candidate = match source.as_str() {
-            "audio/mpeg" | "audio/mp3" => "mp3",
-            "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
-            "audio/ogg" => "ogg",
-            "audio/mp4" | "audio/x-m4a" => "m4a",
-            "audio/aac" => "aac",
-            "audio/flac" => "flac",
-            _ => source.rsplit('.').next().unwrap_or("wav"),
-        };
-        let extension: String = candidate
-            .chars()
-            .filter(|character| character.is_ascii_alphanumeric())
-            .collect();
-        if extension.is_empty() || extension.len() > 10 {
-            "wav".to_string()
-        } else {
-            extension
-        }
-    }
-
-    fn open(alias: &str, path: &Path, extension: &str) -> Result<(), String> {
-        let quoted = format!("\"{}\"", path.to_string_lossy());
-        let mut result = mci(&format!("open {quoted} alias {alias}"), false);
-        if result.is_err() {
-            let device = match extension {
-                "wav" => Some("waveaudio"),
-                "mp3" => Some("mpegvideo"),
-                _ => None,
-            };
-            if let Some(device) = device {
-                let _ = mci(&format!("close {alias}"), false);
-                result = mci(
-                    &format!("open {quoted} type {device} alias {alias}"),
-                    false,
-                );
-            }
-        }
-        result.map(|_| ()).map_err(|error| {
-            close_parts(alias, path);
-            format!("Windows could not open the selected sound: {error}")
-        })
-    }
-
-    pub fn play(
-        audio_data: String,
-        file_name: String,
-        mime_type: String,
-        volume: u32,
-        playback_id: String,
-    ) -> Result<(), String> {
-        // A repeated Test replaces its previous native playback instead of
-        // leaving two sounds fighting over the same output device.
-        stop(&playback_id);
-
+    fn decode_audio(audio_data: &str) -> Result<Vec<u8>, String> {
         let bytes = STANDARD
             .decode(audio_data)
             .map_err(|error| format!("The selected sound could not be read: {error}"))?;
         if bytes.is_empty() {
             return Err("The selected sound is empty".to_string());
         }
+        Ok(bytes)
+    }
 
-        let id = next_id();
-        let extension = extension(&file_name, &mime_type);
-        let path = std::env::temp_dir().join(format!(
-            "oasisbot-hub-{}-{id}.{extension}",
-            std::process::id()
-        ));
-        fs::write(&path, bytes)
-            .map_err(|error| format!("Could not prepare the selected sound: {error}"))?;
-        let alias = format!("oasis_hub_{id}");
-
-        if let Err(error) = open(&alias, &path, &extension) {
-            let _ = fs::remove_file(&path);
-            return Err(error);
-        }
-        // MCI volume is 0..1000, while the Hub slider is 0..100.
-        if let Err(error) = mci(
-            &format!("setaudio {alias} volume to {}", volume.min(100) * 10),
-            false,
-        ) {
-            close_parts(&alias, &path);
-            return Err(format!("Windows could not set the sound volume: {error}"));
-        }
-        if let Err(error) = mci(&format!("play {alias}"), false) {
-            close_parts(&alias, &path);
-            return Err(format!("Windows could not play the selected sound: {error}"));
-        }
-
-        active()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(
-                playback_id.clone(),
-                ActiveSound {
-                    alias: alias.clone(),
-                    path: path.clone(),
-                },
-            );
-
-        // MCI play is asynchronous. Poll its mode and release the temporary
-        // file and device alias when the sound finishes or is stopped.
-        thread::spawn(move || {
-            thread::sleep(Duration::from_millis(100));
-            loop {
-                let mode = mci(&format!("status {alias} mode"), true).unwrap_or_default();
-                if mode != "playing" && mode != "paused" {
-                    break;
-                }
-                thread::sleep(Duration::from_millis(100));
+    fn stop_in_engine(engine: &mut Option<Engine>, playback_id: &str) {
+        if let Some(engine) = engine {
+            if let Some(sink) = engine.active.remove(playback_id) {
+                sink.stop();
             }
-            close_parts(&alias, &path);
-            let mut sounds = active()
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if sounds.get(&playback_id).map(|sound| &sound.alias) == Some(&alias) {
-                sounds.remove(&playback_id);
+        }
+    }
+
+    fn play_in_engine(
+        engine: &mut Option<Engine>,
+        playback_id: String,
+        audio_data: String,
+        volume: u32,
+    ) -> Result<(), String> {
+        if volume == 0 {
+            stop_in_engine(engine, &playback_id);
+            return Ok(());
+        }
+
+        let bytes = decode_audio(&audio_data)?;
+        if engine.is_none() {
+            let (stream, handle) = OutputStream::try_default().map_err(|error| {
+                format!("Windows could not open an audio output device: {error}")
+            })?;
+            *engine = Some(Engine {
+                _stream: stream,
+                handle,
+                active: HashMap::new(),
+            });
+        }
+        let engine = engine.as_mut().expect("audio engine was initialized");
+
+        // Decode before replacing an existing sound so a bad new selection
+        // does not unnecessarily stop a sound that is already playing.
+        let decoder = Decoder::new(Cursor::new(bytes))
+            .map_err(|error| format!("The selected sound could not be decoded: {error}"))?;
+        let sink = Sink::try_new(&engine.handle)
+            .map_err(|error| format!("Windows could not start the selected sound: {error}"))?;
+        sink.set_volume(volume.min(100) as f32 / 100.0);
+        if let Some(previous) = engine.active.remove(&playback_id) {
+            previous.stop();
+        }
+        sink.append(decoder);
+        engine.active.insert(playback_id, sink);
+        Ok(())
+    }
+
+    fn set_volume_in_engine(
+        engine: &mut Option<Engine>,
+        playback_id: &str,
+        volume: u32,
+    ) -> Result<(), String> {
+        if let Some(engine) = engine {
+            if let Some(sink) = engine.active.get(playback_id) {
+                sink.set_volume(volume.min(100) as f32 / 100.0);
+            }
+        }
+        Ok(())
+    }
+
+    fn engine_main(receiver: Receiver<Command>) {
+        let mut engine = None;
+        loop {
+            // Rodio sinks report when their last source has ended. Pruning on
+            // the engine thread avoids retaining completed alert sounds.
+            if let Some(engine) = &mut engine {
+                engine.active.retain(|_, sink| !sink.empty());
+            }
+
+            match receiver.recv_timeout(Duration::from_millis(50)) {
+                Ok(command) => {
+                    let (reply, result) = match command {
+                        Command::Play {
+                            playback_id,
+                            audio_data,
+                            volume,
+                            reply,
+                        } => (
+                            reply,
+                            play_in_engine(&mut engine, playback_id, audio_data, volume),
+                        ),
+                        Command::Stop { playback_id, reply } => {
+                            stop_in_engine(&mut engine, &playback_id);
+                            (reply, Ok(()))
+                        }
+                        Command::SetVolume {
+                            playback_id,
+                            volume,
+                            reply,
+                        } => (
+                            reply,
+                            set_volume_in_engine(&mut engine, &playback_id, volume),
+                        ),
+                    };
+                    let _ = reply.send(result);
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+    }
+
+    fn sender() -> Result<Sender<Command>, String> {
+        static ENGINE: OnceLock<Result<Mutex<Sender<Command>>, String>> = OnceLock::new();
+        let result = ENGINE.get_or_init(|| {
+            let (sender, receiver) = mpsc::channel();
+            match thread::Builder::new()
+                .name("oasisbot-hub-audio".to_string())
+                .spawn(move || engine_main(receiver))
+            {
+                Ok(_) => Ok(Mutex::new(sender)),
+                Err(error) => Err(format!("Could not start Windows audio: {error}")),
             }
         });
-        Ok(())
+        match result {
+            Ok(sender) => Ok(sender
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone()),
+            Err(error) => Err(error.clone()),
+        }
+    }
+
+    fn request(make_command: impl FnOnce(Reply) -> Command) -> Result<(), String> {
+        let (reply, receiver) = mpsc::channel();
+        sender()?
+            .send(make_command(reply))
+            .map_err(|_| "The Windows audio engine stopped".to_string())?;
+        receiver
+            .recv()
+            .map_err(|_| "The Windows audio engine stopped".to_string())?
+    }
+
+    pub fn play(
+        audio_data: String,
+        _file_name: String,
+        _mime_type: String,
+        volume: u32,
+        playback_id: String,
+    ) -> Result<(), String> {
+        request(|reply| Command::Play {
+            playback_id,
+            audio_data,
+            volume,
+            reply,
+        })
     }
 
     pub fn stop(playback_id: &str) {
-        let sound = active()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(playback_id);
-        if let Some(sound) = sound {
-            close_parts(&sound.alias, &sound.path);
-        }
+        let _ = request(|reply| Command::Stop {
+            playback_id: playback_id.to_string(),
+            reply,
+        });
     }
 
     pub fn set_volume(playback_id: &str, volume: u32) -> Result<(), String> {
-        let alias = active()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(playback_id)
-            .map(|sound| sound.alias.clone());
-        if let Some(alias) = alias {
-            mci(
-                &format!("setaudio {alias} volume to {}", volume.min(100) * 10),
-                false,
-            )?;
+        request(|reply| Command::SetVolume {
+            playback_id: playback_id.to_string(),
+            volume,
+            reply,
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{decode_audio, Cursor, Decoder, STANDARD};
+        use base64::Engine as _;
+
+        fn pcm_wav() -> Vec<u8> {
+            let mut bytes = Vec::new();
+            bytes.extend_from_slice(b"RIFF");
+            bytes.extend_from_slice(&38u32.to_le_bytes());
+            bytes.extend_from_slice(b"WAVE");
+            bytes.extend_from_slice(b"fmt ");
+            bytes.extend_from_slice(&16u32.to_le_bytes());
+            bytes.extend_from_slice(&1u16.to_le_bytes());
+            bytes.extend_from_slice(&1u16.to_le_bytes());
+            bytes.extend_from_slice(&8_000u32.to_le_bytes());
+            bytes.extend_from_slice(&16_000u32.to_le_bytes());
+            bytes.extend_from_slice(&2u16.to_le_bytes());
+            bytes.extend_from_slice(&16u16.to_le_bytes());
+            bytes.extend_from_slice(b"data");
+            bytes.extend_from_slice(&2u32.to_le_bytes());
+            bytes.extend_from_slice(&1_000i16.to_le_bytes());
+            bytes
         }
-        Ok(())
+
+        #[test]
+        fn decodes_selected_pcm_wav() {
+            let encoded = STANDARD.encode(pcm_wav());
+            let bytes = decode_audio(&encoded).unwrap();
+            assert!(Decoder::new(Cursor::new(bytes)).is_ok());
+        }
+
+        #[test]
+        fn rejects_invalid_audio_data() {
+            assert!(decode_audio("not base64").is_err());
+            assert!(decode_audio("").is_err());
+        }
     }
 }
 
@@ -280,7 +289,7 @@ pub fn play(
 }
 
 pub fn stop(playback_id: &str) {
-    imp::stop(playback_id);
+    imp::stop(playback_id)
 }
 
 pub fn set_volume(playback_id: &str, volume: u32) -> Result<(), String> {

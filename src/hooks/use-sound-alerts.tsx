@@ -108,6 +108,24 @@ function isPlayableSoundRule(rule: SoundAlertRule): boolean {
   return rule.enabled && Boolean(rule.audioId || rule.audioData);
 }
 
+function errorMessage(cause: unknown): string {
+  if (cause instanceof Error) return cause.message;
+  if (typeof cause === "object" && cause !== null && "message" in cause) {
+    const message = (cause as { message?: unknown }).message;
+    if (typeof message === "string") return message;
+  }
+  return String(cause);
+}
+
+/** Only an unavailable native backend should use the HTML audio fallback. */
+function nativeAudioUnavailable(cause: unknown): boolean {
+  const message = errorMessage(cause);
+  return (
+    message.includes("Native Hub audio is only available on Windows") ||
+    (message.includes("play_hub_sound") && /not found|no such command/i.test(message))
+  );
+}
+
 /**
  * Owns Hub sounds independently of the bot's per-character alarms. The first
  * feed snapshot is marked as seen instead of playing a burst of old alerts.
@@ -310,6 +328,7 @@ export function SoundAlertProvider({
         });
         return false;
       }
+      if (rule.volume <= 0) return false;
 
       if (isTauri()) {
         try {
@@ -322,9 +341,21 @@ export function SoundAlertProvider({
           nativeActive.current.set(playbackId, rule.id);
           playbackWarningShown.current = false;
           return true;
-        } catch {
-          // Non-Windows Tauri builds, unsupported MCI codecs, and older
-          // desktop builds can still use the existing HTML audio path.
+        } catch (cause) {
+          if (!nativeAudioUnavailable(cause)) {
+            // A native device/decode failure must not look like a successful
+            // play and then silently fall through to WebView2 audio.
+            const message = errorMessage(cause);
+            if (test) {
+              toast.error("The sound couldn't play", { description: message });
+            } else if (!playbackWarningShown.current) {
+              playbackWarningShown.current = true;
+              toast.error("The native sound couldn't play", { description: message });
+            }
+            return false;
+          }
+          // Non-Windows Tauri builds and older desktop builds can still use
+          // the existing HTML audio path.
         }
       }
 
