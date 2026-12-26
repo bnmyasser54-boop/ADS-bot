@@ -118,7 +118,7 @@ mod imp {
     }
 
     fn engine_main(receiver: Receiver<Command>) {
-        let mut engine = None;
+        let mut engine: Option<Engine> = None;
         loop {
             // Rodio sinks report when their last source has ended. Pruning on
             // the engine thread avoids retaining completed alert sounds.
