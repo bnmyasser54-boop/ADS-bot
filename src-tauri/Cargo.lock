@@ -1933,6 +1933,7 @@ dependencies = [
 name = "oasisbot-hub"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "serde",
  "tauri",
  "tauri-build",

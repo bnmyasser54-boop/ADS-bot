@@ -309,30 +309,30 @@ let database: Promise<IDBDatabase> | null = null;
 
 // A just-selected file is available immediately, without waiting for IndexedDB.
 // This also makes the Test button reliable in browsers with autoplay rules.
-const sessionAudio = new Map<string, string>();
+const sessionAudio = new Map<string, { url: string; blob: Blob }>();
 
 export function registerSoundAudio(id: string, file: Blob): string {
   const previous = sessionAudio.get(id);
-  if (previous) URL.revokeObjectURL(previous);
+  if (previous) URL.revokeObjectURL(previous.url);
   const url = URL.createObjectURL(file);
-  sessionAudio.set(id, url);
+  sessionAudio.set(id, { url, blob: file });
   return url;
 }
 
 export function registeredSoundAudio(id: string): string | undefined {
-  return sessionAudio.get(id);
+  return sessionAudio.get(id)?.url;
 }
 
-/**
- * Convert a persisted data URL to a Blob URL for media playback. Some
- * WebView2/CSP combinations reject data: media even though ordinary Blob URLs
- * work. Non-data URLs are returned unchanged.
- */
-export function soundAudioPlaybackUrl(dataUrl: string): string {
-  if (!dataUrl.startsWith("data:")) return dataUrl;
+export function registeredSoundAudioBlob(id: string): Blob | undefined {
+  return sessionAudio.get(id)?.blob;
+}
+
+/** Decode a persisted data URL without involving a media element. */
+export function soundAudioBlobFromDataUrl(dataUrl: string): Blob | null {
+  if (!dataUrl.startsWith("data:")) return null;
   try {
     const comma = dataUrl.indexOf(",");
-    if (comma < 0) return dataUrl;
+    if (comma < 0) return null;
     const metadata = dataUrl.slice(5, comma);
     const payload = dataUrl.slice(comma + 1);
     const isBase64 = /(?:^|;)base64$/i.test(metadata);
@@ -345,7 +345,22 @@ export function soundAudioPlaybackUrl(dataUrl: string): string {
     } else {
       bytes = new TextEncoder().encode(decodeURIComponent(payload));
     }
-    return URL.createObjectURL(new Blob([bytes], { type }));
+    return new Blob([bytes], { type });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Convert a persisted data URL to a Blob URL for media playback. Some
+ * WebView2/CSP combinations reject data: media even though ordinary Blob URLs
+ * work. Non-data URLs are returned unchanged.
+ */
+export function soundAudioPlaybackUrl(dataUrl: string): string {
+  if (!dataUrl.startsWith("data:")) return dataUrl;
+  try {
+    const blob = soundAudioBlobFromDataUrl(dataUrl);
+    return blob ? URL.createObjectURL(blob) : dataUrl;
   } catch {
     // Keep the original URL as a last resort; the player will report a useful
     // error if the browser cannot decode it either.
@@ -353,10 +368,20 @@ export function soundAudioPlaybackUrl(dataUrl: string): string {
   }
 }
 
+/** Serialise a selected file for the native Windows audio command. */
+export async function soundAudioBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
 function releaseRegisteredSoundAudio(id: string): void {
-  const url = sessionAudio.get(id);
-  if (!url) return;
-  URL.revokeObjectURL(url);
+  const previous = sessionAudio.get(id);
+  if (!previous) return;
+  URL.revokeObjectURL(previous.url);
   sessionAudio.delete(id);
 }
 

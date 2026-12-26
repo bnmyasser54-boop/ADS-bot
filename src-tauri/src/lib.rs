@@ -1,3 +1,4 @@
+mod audio;
 mod game_window;
 mod net;
 mod plugins;
@@ -139,6 +140,29 @@ fn launch_bot(
     Ok(child.id())
 }
 
+/// Plays a Hub alert through Windows audio, independently of WebView2.
+#[tauri::command]
+fn play_hub_sound(
+    audio_data: String,
+    file_name: String,
+    mime_type: String,
+    volume: u32,
+    playback_id: String,
+) -> Result<(), String> {
+    audio::play(audio_data, file_name, mime_type, volume, playback_id)
+}
+
+#[tauri::command]
+fn stop_hub_sound(playback_id: String) -> Result<(), String> {
+    audio::stop(&playback_id);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_hub_sound_volume(playback_id: String, volume: u32) -> Result<(), String> {
+    audio::set_volume(&playback_id, volume)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -150,6 +174,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             bridge_request,
             launch_bot,
+            play_hub_sound,
+            stop_hub_sound,
+            set_hub_sound_volume,
             game_window::game_window_supported,
             game_window::game_window_diagnostics,
             game_window::embed_game_window,

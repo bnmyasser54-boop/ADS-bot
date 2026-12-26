@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 
 import type { ChatMessage, ServerQueue, Vitals } from "@/lib/bridge/data";
@@ -17,9 +18,13 @@ import {
   goldAmountFromMessage,
   isGoldSoundRule,
   loadSoundAudio,
+  makeSoundId,
   registeredSoundAudio,
+  registeredSoundAudioBlob,
   ruleMatchesChat,
   ruleMatchesLog,
+  soundAudioBase64,
+  soundAudioBlobFromDataUrl,
   soundAudioPlaybackUrl,
   type SoundAlertRule,
   type SoundAlertSettings,
@@ -129,6 +134,8 @@ export function SoundAlertProvider({
   const dataAudioUrls = useRef(new Map<string, string>());
   // The element and its rule id let a row switch off its own playing sound.
   const activeAudio = useRef(new Map<HTMLAudioElement, string>());
+  // Native Windows playback ids are tracked separately from HTML elements.
+  const nativeActive = useRef(new Map<string, string>());
   const lastPlayed = useRef(new Map<string, number>());
   const knownLogs = useRef(new Set<string>());
   const logsPrimed = useRef(false);
@@ -243,6 +250,53 @@ export function SoundAlertProvider({
     [getCachedAudioUrl],
   );
 
+  const getAudioBlob = useCallback(async (rule: SoundAlertRule): Promise<Blob> => {
+    const session = rule.audioId ? registeredSoundAudioBlob(rule.audioId) : undefined;
+    if (session) return session;
+    if (rule.audioData) {
+      const blob = soundAudioBlobFromDataUrl(rule.audioData);
+      if (blob) return blob;
+      // Older saved rules may contain an object URL rather than a data URL.
+      try {
+        const response = await fetch(rule.audioData);
+        if (response.ok) return await response.blob();
+      } catch {
+        // Fall through to IndexedDB below.
+      }
+    }
+    if (!rule.audioId) throw new Error("Choose a local sound file first");
+    const blob = await loadSoundAudio(rule.audioId);
+    if (!blob) throw new Error(`The local sound “${rule.audioName || "file"}” could not be loaded`);
+    return blob;
+  }, []);
+
+  const playNative = useCallback(
+    async (rule: SoundAlertRule): Promise<string> => {
+      const blob = await getAudioBlob(rule);
+      const playbackId = makeSoundId();
+      const audioData = await soundAudioBase64(blob);
+      await invoke("play_hub_sound", {
+        audioData,
+        fileName: rule.audioName || "hub-sound",
+        mimeType: blob.type || "",
+        volume: Math.round(rule.volume),
+        playbackId,
+      });
+      return playbackId;
+    },
+    [getAudioBlob],
+  );
+
+  const stopNative = useCallback(async (playbackId: string) => {
+    nativeActive.current.delete(playbackId);
+    if (!isTauri()) return;
+    try {
+      await invoke("stop_hub_sound", { playbackId });
+    } catch {
+      // The native sound may already have ended.
+    }
+  }, []);
+
   const playRule = useCallback(
     async (rule: SoundAlertRule, test = false): Promise<boolean> => {
       if (!test && !rule.enabled) return false;
@@ -255,6 +309,23 @@ export function SoundAlertProvider({
           description: "Raise its volume bar, then press Test again.",
         });
         return false;
+      }
+
+      if (isTauri()) {
+        try {
+          const playbackId = await playNative(rule);
+          // The row may have been switched off while the file was loading.
+          if (!test && !rule.enabled) {
+            await stopNative(playbackId);
+            return false;
+          }
+          nativeActive.current.set(playbackId, rule.id);
+          playbackWarningShown.current = false;
+          return true;
+        } catch {
+          // Non-Windows Tauri builds, unsupported MCI codecs, and older
+          // desktop builds can still use the existing HTML audio path.
+        }
       }
 
       let audio: HTMLAudioElement | null = null;
@@ -301,7 +372,7 @@ export function SoundAlertProvider({
         return false;
       }
     },
-    [getAudioUrl, getCachedAudioUrl, unlockAudio],
+    [getAudioUrl, getCachedAudioUrl, playNative, stopNative, unlockAudio],
   );
 
   const triggerRule = useCallback(
@@ -367,7 +438,18 @@ export function SoundAlertProvider({
       if (!rule?.enabled) audio.pause();
       else audio.volume = Math.min(1, Math.max(0, rule.volume / 100));
     });
-  }, [settings.rules]);
+    nativeActive.current.forEach((ruleId, playbackId) => {
+      const rule = settings.rules.find((candidate) => candidate.id === ruleId);
+      if (!rule?.enabled) {
+        void stopNative(playbackId);
+      } else if (isTauri()) {
+        void invoke("set_hub_sound_volume", {
+          playbackId,
+          volume: Math.round(rule.volume),
+        }).catch(() => undefined);
+      }
+    });
+  }, [settings.rules, stopNative]);
 
   // Warm local files before a Test click or a live event, so IndexedDB latency
   // does not consume the browser's user-activation window.
@@ -534,6 +616,10 @@ export function SoundAlertProvider({
     () => () => {
       activeAudio.current.forEach((_, audio) => audio.pause());
       activeAudio.current.clear();
+      nativeActive.current.forEach((_, playbackId) => {
+        if (isTauri()) void invoke("stop_hub_sound", { playbackId }).catch(() => undefined);
+      });
+      nativeActive.current.clear();
       audioUnlock.current?.pause();
       audioUnlock.current = null;
       audioUrls.current.forEach((url) => URL.revokeObjectURL(url));
