@@ -20,6 +20,7 @@ import {
   registeredSoundAudio,
   ruleMatchesChat,
   ruleMatchesLog,
+  soundAudioPlaybackUrl,
   type SoundAlertRule,
   type SoundAlertSettings,
   type SoundPresetId,
@@ -92,6 +93,12 @@ interface GoldSignal {
 
 const LOW_HP_RATIO = 0.3;
 
+// A tiny, silent PCM WAV used only to unlock media playback on the click that
+// opened the Test button. It has no audible output and is never used as an
+// alert sound itself.
+const SILENT_WAV =
+  "data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==";
+
 function isPlayableSoundRule(rule: SoundAlertRule): boolean {
   return rule.enabled && Boolean(rule.audioId || rule.audioData);
 }
@@ -119,6 +126,7 @@ export function SoundAlertProvider({
   onChangeRef.current = onChange;
 
   const audioUrls = useRef(new Map<string, string>());
+  const dataAudioUrls = useRef(new Map<string, string>());
   // The element and its rule id let a row switch off its own playing sound.
   const activeAudio = useRef(new Map<HTMLAudioElement, string>());
   const lastPlayed = useRef(new Map<string, number>());
@@ -139,6 +147,7 @@ export function SoundAlertProvider({
   const queueActive = useRef(false);
   const previousConnection = useRef(connection);
   const playbackWarningShown = useRef(false);
+  const audioUnlock = useRef<HTMLAudioElement | null>(null);
 
   const updateSettings = useCallback((next: SoundAlertSettings) => {
     settingsRef.current = next;
@@ -191,21 +200,48 @@ export function SoundAlertProvider({
     [updateSettings],
   );
 
-  const getAudioUrl = useCallback(async (rule: SoundAlertRule): Promise<string> => {
-    // Prefer the file just chosen in this session. IndexedDB can be slow or
-    // unavailable in an elevated WebView2 window.
+  // This lookup is deliberately synchronous. In particular, Test must be able
+  // to call HTMLAudioElement.play() in the same user gesture when the file is
+  // already available; an await before play() can lose browser activation.
+  const getCachedAudioUrl = useCallback((rule: SoundAlertRule): string | undefined => {
     const session = rule.audioId ? registeredSoundAudio(rule.audioId) : undefined;
     if (session) return session;
-    if (rule.audioData) return rule.audioData;
-    if (!rule.audioId) throw new Error("Choose a local sound file first");
-    const cached = audioUrls.current.get(rule.audioId);
-    if (cached) return cached;
-    const blob = await loadSoundAudio(rule.audioId);
-    if (!blob) throw new Error(`The local sound “${rule.audioName || "file"}” could not be loaded`);
-    const url = URL.createObjectURL(blob);
-    audioUrls.current.set(rule.audioId, url);
-    return url;
+    if (rule.audioData) {
+      const key = rule.audioId ?? rule.audioData;
+      const cached = dataAudioUrls.current.get(key);
+      if (cached) return cached;
+      const url = soundAudioPlaybackUrl(rule.audioData);
+      if (url.startsWith("blob:")) dataAudioUrls.current.set(key, url);
+      return url;
+    }
+    return rule.audioId ? audioUrls.current.get(rule.audioId) : undefined;
   }, []);
+
+  const unlockAudio = useCallback(() => {
+    if (typeof Audio === "undefined") return;
+    if (!audioUnlock.current) {
+      const element = new Audio(SILENT_WAV);
+      element.volume = 0;
+      element.preload = "auto";
+      audioUnlock.current = element;
+    }
+    const element = audioUnlock.current;
+    if (element.paused) void element.play().catch(() => undefined);
+  }, []);
+
+  const getAudioUrl = useCallback(
+    async (rule: SoundAlertRule): Promise<string> => {
+      const cached = getCachedAudioUrl(rule);
+      if (cached) return cached;
+      if (!rule.audioId) throw new Error("Choose a local sound file first");
+      const blob = await loadSoundAudio(rule.audioId);
+      if (!blob) throw new Error(`The local sound “${rule.audioName || "file"}” could not be loaded`);
+      const url = URL.createObjectURL(blob);
+      audioUrls.current.set(rule.audioId, url);
+      return url;
+    },
+    [getCachedAudioUrl],
+  );
 
   const playRule = useCallback(
     async (rule: SoundAlertRule, test = false): Promise<boolean> => {
@@ -214,10 +250,20 @@ export function SoundAlertProvider({
         if (test) toast.error("Choose a local sound first");
         return false;
       }
+      if (test && rule.volume <= 0) {
+        toast.error("This event's volume is 0%", {
+          description: "Raise its volume bar, then press Test again.",
+        });
+        return false;
+      }
 
       let audio: HTMLAudioElement | null = null;
       try {
-        const url = await getAudioUrl(rule);
+        const cachedUrl = getCachedAudioUrl(rule);
+        // If the file still needs storage I/O, unlock playback before the
+        // first await. A cached file goes straight to play() in this click.
+        if (test && !cachedUrl) unlockAudio();
+        const url = cachedUrl ?? (await getAudioUrl(rule));
         // The row may have been switched off while the file was loading.
         if (!test && !rule.enabled) return false;
         const element = new Audio(url);
@@ -255,7 +301,7 @@ export function SoundAlertProvider({
         return false;
       }
     },
-    [getAudioUrl],
+    [getAudioUrl, getCachedAudioUrl, unlockAudio],
   );
 
   const triggerRule = useCallback(
@@ -327,11 +373,11 @@ export function SoundAlertProvider({
   // does not consume the browser's user-activation window.
   useEffect(() => {
     settings.rules.forEach((rule) => {
-      if (rule.audioId && !rule.audioData && !audioUrls.current.has(rule.audioId) && !registeredSoundAudio(rule.audioId)) {
-        void getAudioUrl(rule).catch(() => undefined);
-      }
+      if (!rule.audioId && !rule.audioData) return;
+      if (getCachedAudioUrl(rule)) return;
+      void getAudioUrl(rule).catch(() => undefined);
     });
-  }, [getAudioUrl, settings.rules]);
+  }, [getAudioUrl, getCachedAudioUrl, settings.rules]);
 
   // A disconnected bridge can replay its history when it comes back. Re-arm
   // the history guards on that transition, without clearing IDs already seen.
@@ -488,8 +534,12 @@ export function SoundAlertProvider({
     () => () => {
       activeAudio.current.forEach((_, audio) => audio.pause());
       activeAudio.current.clear();
+      audioUnlock.current?.pause();
+      audioUnlock.current = null;
       audioUrls.current.forEach((url) => URL.revokeObjectURL(url));
       audioUrls.current.clear();
+      dataAudioUrls.current.forEach((url) => URL.revokeObjectURL(url));
+      dataAudioUrls.current.clear();
     },
     [],
   );

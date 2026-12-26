@@ -323,6 +323,36 @@ export function registeredSoundAudio(id: string): string | undefined {
   return sessionAudio.get(id);
 }
 
+/**
+ * Convert a persisted data URL to a Blob URL for media playback. Some
+ * WebView2/CSP combinations reject data: media even though ordinary Blob URLs
+ * work. Non-data URLs are returned unchanged.
+ */
+export function soundAudioPlaybackUrl(dataUrl: string): string {
+  if (!dataUrl.startsWith("data:")) return dataUrl;
+  try {
+    const comma = dataUrl.indexOf(",");
+    if (comma < 0) return dataUrl;
+    const metadata = dataUrl.slice(5, comma);
+    const payload = dataUrl.slice(comma + 1);
+    const isBase64 = /(?:^|;)base64$/i.test(metadata);
+    const type = metadata.split(";")[0] || "application/octet-stream";
+    let bytes: Uint8Array<ArrayBuffer>;
+    if (isBase64) {
+      const binary = atob(payload);
+      bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    } else {
+      bytes = new TextEncoder().encode(decodeURIComponent(payload));
+    }
+    return URL.createObjectURL(new Blob([bytes], { type }));
+  } catch {
+    // Keep the original URL as a last resort; the player will report a useful
+    // error if the browser cannot decode it either.
+    return dataUrl;
+  }
+}
+
 function releaseRegisteredSoundAudio(id: string): void {
   const url = sessionAudio.get(id);
   if (!url) return;
@@ -363,8 +393,21 @@ async function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStor
   return new Promise<T>((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, mode);
     const request = run(transaction.objectStore(STORE_NAME));
-    request.onsuccess = () => resolve(request.result);
+    let result: T | undefined;
+    let requestSucceeded = false;
+    request.onsuccess = () => {
+      result = request.result;
+      requestSucceeded = true;
+    };
     request.onerror = () => reject(request.error ?? new Error("Sound storage failed"));
+    // A put/get request can succeed before its transaction commits. Wait for
+    // oncomplete so a saved file is readable when the editor closes and Test
+    // is pressed, rather than racing the storage write.
+    transaction.oncomplete = () => {
+      if (requestSucceeded) resolve(result as T);
+      else reject(new Error("Sound storage did not return a result"));
+    };
+    transaction.onerror = () => reject(transaction.error ?? new Error("Sound storage failed"));
     transaction.onabort = () => reject(transaction.error ?? new Error("Sound storage was interrupted"));
   });
 }
@@ -381,6 +424,11 @@ function fileToDataUrl(file: File): Promise<string> {
 export async function saveSoundAudio(id: string, file: File): Promise<{ dataUrl?: string }> {
   try {
     await withStore("readwrite", (store) => store.put({ id, blob: file } satisfies StoredAudio));
+    // Do not report a successful save just because the put request fired its
+    // success event. Verify that a later load can actually retrieve the blob;
+    // otherwise use the data-URL fallback below.
+    const saved = await loadSoundAudio(id);
+    if (!saved || saved.size === 0) throw new Error("The saved sound could not be read back");
     return {};
   } catch {
     const dataUrl = await fileToDataUrl(file);
