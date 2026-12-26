@@ -8,7 +8,7 @@ import {
 import { createPortal } from "react-dom";
 import { Music2, Play, Plus, Trash2, Volume2 } from "lucide-react";
 
-import { EmptyNote, Field, Panel, Row, Stack } from "@/components/fields";
+import { Field, Panel, Row, Stack } from "@/components/fields";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -26,146 +26,192 @@ import {
   type SoundEditorRequest,
 } from "@/hooks/use-sound-alerts";
 import {
+  createPresetRule,
+  DEFAULT_SOUND_PRESETS,
+  getSoundPreset,
+  inferSoundPreset,
+  isGoldSoundRule,
   makeSoundId,
-  matchesSoundPattern,
   patternFromMessage,
+  registerSoundAudio,
+  ruleMatchesChat,
+  ruleMatchesLog,
   saveSoundAudio,
   SOUND_COOLDOWN_MAX,
+  SOUND_PRESETS,
   type SoundAlertRule,
 } from "@/lib/sound-alerts";
 import { cn } from "@/lib/utils";
 
 /** A local, Hub-side sound page. It does not depend on the bot being online. */
 export function SoundAlertsView() {
-  const { settings, updateSettings, patchRule, removeRule, openEditor, playTest } = useSoundAlerts();
+  const { settings } = useSoundAlerts();
+  const [presetPickerOpen, setPresetPickerOpen] = useState(false);
 
   return (
-    <div className="grid items-start gap-3 lg:gap-4 @min-[46rem]/main:grid-cols-[minmax(0,1fr)_20rem]">
-      <Panel
-        title="Sound events"
-        action={
-          <Button type="button" size="sm" variant="secondary" onClick={() => openEditor()}>
-            <Plus />
-            Add event
-          </Button>
-        }
-        note="Each event has its own switch, local sound, volume and cooldown."
-      >
-        {settings.rules.length ? (
+    <>
+      <div className="grid items-start gap-3 lg:gap-4 @min-[46rem]/main:grid-cols-[minmax(0,1fr)_19rem]">
+        <Panel
+          title="Sound events"
+          action={
+            <Button type="button" size="sm" variant="secondary" onClick={() => setPresetPickerOpen(true)}>
+              <Plus />
+              Add preset
+            </Button>
+          }
+          note="Choose a ready-made event. Each row has its own switch and volume."
+        >
           <ul className="divide-y">
             {settings.rules.map((rule) => (
-              <li key={rule.id} className="grid gap-3 py-3 first:pt-1 last:pb-1 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center">
-                <Switch
-                  checked={rule.enabled}
-                  onCheckedChange={(enabled) => patchRule(rule.id, { enabled })}
-                  aria-label={`${rule.enabled ? "Disable" : "Enable"} ${rule.name}`}
-                />
-                <div className="min-w-0">
-                  <p className="truncate font-medium">{rule.name}</p>
-                  <p className="mt-0.5 truncate text-[13px] text-muted-foreground" title={rule.pattern}>
-                    {rule.source === "gold"
-                      ? "Plays when Gold increases"
-                      : rule.source === "chat"
-                        ? `Chat${rule.channel ? ` · ${rule.channel}` : ""} · Matches: ${rule.pattern || "any text"}`
-                        : `Matches: ${rule.pattern || "No log text yet"}`}
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {rule.cooldown ? `${rule.cooldown} s cooldown` : "No cooldown"} · {rule.volume}% volume
-                    <span className="mx-1.5">·</span>
-                    {rule.audioId || rule.audioData ? rule.audioName || "Local sound" : "No sound selected"}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-1 sm:justify-end">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={!rule.audioId && !rule.audioData}
-                    onClick={() => void playTest(rule)}
-                    aria-label={`Test ${rule.name}`}
-                    title="Test this sound"
-                  >
-                    <Play />
-                    <span className="max-lg:sr-only">Test</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => openEditor({ rule })}
-                    aria-label={`Edit ${rule.name}`}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => removeRule(rule.id)}
-                    aria-label={`Remove ${rule.name}`}
-                    title="Remove event"
-                    className="text-muted-foreground hover:text-destructive"
-                  >
-                    <Trash2 />
-                  </Button>
-                </div>
-              </li>
+              <SoundRuleRow key={rule.id} rule={rule} />
             ))}
           </ul>
-        ) : (
-          <EmptyNote>
-            No sound events yet. Right-click a line in Recent activity, Log, or Chat, or choose Add event.
-          </EmptyNote>
-        )}
-      </Panel>
+        </Panel>
 
-      <Stack>
-        <Panel title="Playback">
-          <Row
-            label="Sound alerts"
-            hint="Turn all Hub sound events on or off."
+        <Stack>
+          <Panel title="Choose a sound">
+            <ol className="grid list-decimal gap-2 pl-5 text-[13px] leading-snug text-muted-foreground">
+              <li>Right-click an event in Recent activity, Log, Chat, or Gold.</li>
+              <li>Choose a sound on your computer and a cooldown.</li>
+              <li>Use the row switch and volume bar to control only that event.</li>
+            </ol>
+            <p className="mt-3 text-[13px] leading-snug text-muted-foreground">
+              No patterns to type. If automatic audio is blocked, press Test on an event once.
+            </p>
+            <p className="mt-3 text-[13px] leading-snug text-muted-foreground">
+              These Hub sounds are separate from OasisBot&apos;s existing per-character sounds in General.
+            </p>
+          </Panel>
+        </Stack>
+      </div>
+
+      <PresetPicker open={presetPickerOpen} onClose={() => setPresetPickerOpen(false)} />
+    </>
+  );
+}
+
+function SoundRuleRow({ rule }: { rule: SoundAlertRule }) {
+  const { patchRule, removeRule, openEditor, playTest } = useSoundAlerts();
+  const volumeId = useId();
+  const preset = getSoundPreset(rule.preset);
+  const isDefault = DEFAULT_SOUND_PRESETS.includes(rule.preset as (typeof DEFAULT_SOUND_PRESETS)[number]);
+  const hasAudio = Boolean(rule.audioId || rule.audioData);
+
+  return (
+    <li className="grid gap-3 py-4 first:pt-1 last:pb-1">
+      <div className="flex items-start gap-3">
+        <Switch
+          checked={rule.enabled}
+          onCheckedChange={(enabled) => patchRule(rule.id, { enabled })}
+          aria-label={`${rule.enabled ? "Turn off" : "Turn on"} ${rule.name}`}
+          className="mt-1 shrink-0"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium">{rule.name}</p>
+          <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">
+            {preset?.description ?? "Custom event from an activity you right-clicked."}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={!hasAudio}
+            onClick={() => void playTest(rule)}
+            aria-label={`Test ${rule.name}`}
+            title="Test this sound"
           >
-            <Switch
-              checked={settings.enabled}
-              onCheckedChange={(enabled) => updateSettings({ ...settings, enabled })}
-              aria-label="Enable sound alerts"
-            />
-          </Row>
-          <Field label="Master volume" htmlFor="sound-master-volume">
-            <div className="flex items-center gap-3">
-              <Volume2 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              <input
-                id="sound-master-volume"
-                type="range"
-                min={0}
-                max={100}
-                step={1}
-                value={settings.volume}
-                onChange={(event) => updateSettings({ ...settings, volume: Number(event.target.value) })}
-                className="min-w-0 flex-1 accent-primary"
-              />
-              <output htmlFor="sound-master-volume" className="w-10 text-right text-sm tabular-nums">
-                {settings.volume}%
-              </output>
-            </div>
-          </Field>
-          <p className="mt-2 text-[13px] leading-snug text-muted-foreground">
-            If your browser blocks automatic audio, press Test on an event once.
-          </p>
-        </Panel>
+            <Play />
+            <span className="max-lg:sr-only">Test</span>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => openEditor({ rule })}
+            aria-label={`Sound settings for ${rule.name}`}
+          >
+            <Music2 />
+            <span className="max-lg:sr-only">Sound</span>
+          </Button>
+          {!isDefault && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => removeRule(rule.id)}
+              aria-label={`Remove ${rule.name}`}
+              title="Remove event"
+              className="text-muted-foreground hover:text-destructive"
+            >
+              <Trash2 />
+            </Button>
+          )}
+        </div>
+      </div>
 
-        <Panel title="Add from activity">
-          <ol className="grid list-decimal gap-2 pl-5 text-[13px] leading-snug text-muted-foreground">
-            <li>Open Dashboard, Log, or Chat.</li>
-            <li>Right-click the event you want, such as a gold drop line or a unique message.</li>
-            <li>Choose a sound file on your computer and enter a cooldown like 1.8 seconds.</li>
-          </ol>
-          <p className="mt-3 text-[13px] leading-snug text-muted-foreground">
-            You can also right-click Gold in General. These Hub sounds are separate from OasisBot&apos;s existing unique alarms.
-          </p>
-        </Panel>
-      </Stack>
-    </div>
+      <div className="flex items-center gap-3 pl-10">
+        <Volume2 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <input
+          id={volumeId}
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={rule.volume}
+          onChange={(event) => patchRule(rule.id, { volume: Number(event.target.value) })}
+          className="min-w-0 flex-1 accent-primary"
+          aria-label={`${rule.name} volume`}
+        />
+        <output htmlFor={volumeId} className="w-10 text-right text-sm tabular-nums">
+          {rule.volume}%
+        </output>
+      </div>
+      <p className="pl-10 text-xs text-muted-foreground">
+        {rule.cooldown ? `${rule.cooldown} s cooldown` : "No cooldown"}
+        <span className="mx-1.5">·</span>
+        {hasAudio ? rule.audioName || "Local sound" : "Choose a local sound with the sound button"}
+      </p>
+    </li>
+  );
+}
+
+function PresetPicker({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { settings, openEditor } = useSoundAlerts();
+  const available = SOUND_PRESETS.filter((preset) => !settings.rules.some((rule) => rule.preset === preset.id));
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="max-h-[88dvh] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Add a sound preset</DialogTitle>
+          <DialogDescription>
+            Pick an event. You&apos;ll choose its local sound and cooldown next—no codes or patterns.
+          </DialogDescription>
+        </DialogHeader>
+        {available.length ? (
+          <div className="grid gap-2">
+            {available.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  onClose();
+                  openEditor({ preset: preset.id });
+                }}
+                className="rounded-lg border px-3.5 py-3 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <span className="block text-sm font-medium">{preset.name}</span>
+                <span className="mt-1 block text-[13px] text-muted-foreground">{preset.description}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">All ready-made presets are already on this page.</p>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -216,13 +262,20 @@ export function SoundAlertOverlays() {
   const source = contextTarget?.source ?? "log";
   const channel = contextTarget?.channel;
   const existing = contextTarget
-    ? settings.rules.find(
-        (rule) =>
-          rule.source === source &&
-          (source !== "chat" || !rule.channel || rule.channel === channel) &&
-          (source === "gold" || matchesSoundPattern(rule.pattern, contextTarget.message)),
-      )
+    ? settings.rules.find((rule) => {
+        if (source === "gold") return isGoldSoundRule(rule);
+        if (source === "chat") {
+          return (
+            ruleMatchesChat(rule, contextTarget.message, channel ?? "") ||
+            ruleMatchesChat(rule, `${contextTarget.label ?? ""}: ${contextTarget.message}`, channel ?? "")
+          );
+        }
+        return ruleMatchesLog(rule, contextTarget.message);
+      })
     : undefined;
+  const inferred = contextTarget
+    ? inferSoundPreset(source, channel, contextTarget.message)
+    : "custom";
 
   return (
     <>
@@ -230,16 +283,20 @@ export function SoundAlertOverlays() {
         <SoundContextMenu
           target={contextTarget}
           existing={existing}
+          preset={inferred}
           onClose={closeContextMenu}
-          onChoose={(rule) => {
-            if (rule) openEditor({ rule });
-            else {
+          onChoose={() => {
+            if (existing) {
+              openEditor({ rule: existing });
+            } else if (inferred !== "custom") {
+              openEditor({ preset: inferred });
+            } else {
               const message = contextTarget.message;
               openEditor({
                 source,
                 channel,
-                pattern: source === "gold" ? "gold" : patternFromMessage(message),
-                name: contextTarget.label || message.slice(0, 80) || "New sound event",
+                pattern: patternFromMessage(message),
+                name: contextTarget.label || message.slice(0, 80) || "Custom event",
               });
             }
           }}
@@ -247,7 +304,7 @@ export function SoundAlertOverlays() {
       )}
       {editor && (
         <SoundRuleEditor
-          key={editor.rule?.id ?? "new-sound-event"}
+          key={editor.rule?.id ?? editor.preset ?? "new-sound-event"}
           request={editor}
           onCancel={closeEditor}
           onSave={(rule) => {
@@ -263,13 +320,15 @@ export function SoundAlertOverlays() {
 function SoundContextMenu({
   target,
   existing,
+  preset,
   onClose,
   onChoose,
 }: {
   target: SoundContextTarget;
   existing?: SoundAlertRule;
+  preset: ReturnType<typeof inferSoundPreset>;
   onClose: () => void;
-  onChoose: (rule?: SoundAlertRule) => void;
+  onChoose: () => void;
 }) {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -287,6 +346,7 @@ function SoundContextMenu({
   if (typeof document === "undefined") return null;
   const left = Math.max(8, Math.min(target.x, window.innerWidth - 288));
   const top = Math.max(8, Math.min(target.y, window.innerHeight - 190));
+  const presetName = getSoundPreset(preset)?.name;
 
   return createPortal(
     <div
@@ -308,23 +368,16 @@ function SoundContextMenu({
         <button
           type="button"
           role="menuitem"
-          onClick={() => onChoose(existing)}
+          onClick={onChoose}
           className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm outline-none hover:bg-accent focus:bg-accent"
         >
           <Music2 className="size-4 shrink-0" />
-          {existing ? "Edit sound for this event" : "Choose local sound & cooldown"}
+          {existing
+            ? "Edit sound for this event"
+            : presetName
+              ? `Add ${presetName} sound`
+              : "Choose local sound & cooldown"}
         </button>
-        {existing && (
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => onChoose()}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm outline-none hover:bg-accent focus:bg-accent"
-          >
-            <Plus className="size-4 shrink-0" />
-            Add another sound
-          </button>
-        )}
       </div>
     </div>,
     document.body,
@@ -341,39 +394,40 @@ function SoundRuleEditor({
   onSave: (rule: SoundAlertRule) => void;
 }) {
   const existing = request.rule;
-  const [draft, setDraft] = useState<SoundAlertRule>(() =>
-    existing
-      ? { ...existing, source: existing.source ?? "log" }
-      : {
-          id: makeSoundId(),
-          name: request.name || "New sound event",
-          source: request.source ?? "log",
-          channel: request.channel,
-          pattern: request.pattern || "",
-          enabled: true,
-          cooldown: 1,
-          volume: 100,
-          audioId: null,
-          audioName: "",
-        },
-  );
+  const [draft, setDraft] = useState<SoundAlertRule>(() => {
+    if (existing) return { ...existing };
+    if (request.preset) return createPresetRule(request.preset);
+    return {
+      id: makeSoundId(),
+      preset: "custom",
+      name: request.name || "Custom event",
+      source: request.source ?? "log",
+      channel: request.channel,
+      pattern: request.pattern || "",
+      enabled: false,
+      cooldown: 1,
+      volume: 100,
+      audioId: null,
+      audioName: "",
+    };
+  });
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nameId = useId();
-  const patternId = useId();
   const cooldownId = useId();
+  const volumeId = useId();
   const hasAudio = Boolean(file || draft.audioId || draft.audioData);
   const audioName = file?.name || draft.audioName;
-  const isGold = draft.source === "gold";
-  const isChat = draft.source === "chat";
+  const preset = getSoundPreset(draft.preset);
+  const isCustom = draft.preset === "custom";
 
   const patch = (next: Partial<SoundAlertRule>) => setDraft((current) => ({ ...current, ...next }));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!draft.name.trim() || (!isGold && !draft.pattern.trim())) {
-      setError(isGold ? "Give the Gold event a name." : "Give the event a name and some text to match.");
+    if (!draft.name.trim() || (isCustom && !draft.pattern.trim())) {
+      setError(isCustom ? "Give the event a name." : "Choose an event preset.");
       return;
     }
     if (draft.enabled && !hasAudio) {
@@ -389,14 +443,16 @@ function SoundRuleEditor({
       let audioName = draft.audioName;
       if (file) {
         audioId = makeSoundId();
+        // Keep a session URL as well as the persistent copy. Playback does not
+        // have to wait for IndexedDB after the user chooses the file.
+        registerSoundAudio(audioId, file);
         const stored = await saveSoundAudio(audioId, file);
         audioData = stored.dataUrl;
         audioName = file.name;
       }
       onSave({
         ...draft,
-        name: draft.name.trim(),
-        pattern: isGold ? "gold" : draft.pattern.trim(),
+        name: preset?.name ?? draft.name.trim(),
         audioId,
         audioName,
         audioData,
@@ -412,43 +468,32 @@ function SoundRuleEditor({
     <Dialog open onOpenChange={(open) => !open && !saving && onCancel()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{existing ? "Edit sound event" : "New sound event"}</DialogTitle>
+          <DialogTitle>{existing ? "Edit sound event" : preset ? `Add ${preset.name}` : "Add custom event"}</DialogTitle>
           <DialogDescription>
             Choose a sound on this computer. The file is copied into the Hub&apos;s local storage.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4">
-          <Field label="Event name" htmlFor={nameId}>
-            <Input
-              id={nameId}
-              value={draft.name}
-              onChange={(event) => patch({ name: event.target.value })}
-              placeholder="Gold drop"
-              autoFocus
-            />
-          </Field>
-          {isGold ? (
-            <div className="rounded-lg border bg-secondary/40 px-3 py-2.5 text-[13px] text-muted-foreground">
-              Plays when your Gold total increases. Spending Gold does not trigger it.
+          {preset ? (
+            <div className="rounded-lg border bg-secondary/40 px-3 py-2.5">
+              <p className="text-sm font-medium">{preset.name}</p>
+              <p className="mt-1 text-[13px] text-muted-foreground">{preset.description}</p>
             </div>
           ) : (
-            <Field
-              label={isChat ? "Match chat text" : "Match log text"}
-              htmlFor={patternId}
-              hint={
-                isChat
-                  ? `Case-insensitive${draft.channel ? `, limited to the ${draft.channel} channel` : ", any channel"}. Use * for changing details.`
-                  : "Case-insensitive. Use * for changing numbers or details; for example: Gold drop *"
-              }
-            >
-              <Input
-                id={patternId}
-                value={draft.pattern}
-                onChange={(event) => patch({ pattern: event.target.value })}
-                placeholder={isChat ? "Unique appeared *" : "Gold drop *"}
-                spellCheck={false}
-              />
-            </Field>
+            <>
+              <Field label="Event name" htmlFor={nameId}>
+                <Input
+                  id={nameId}
+                  value={draft.name}
+                  onChange={(event) => patch({ name: event.target.value })}
+                  placeholder="My sound event"
+                  autoFocus
+                />
+              </Field>
+              <p className="text-[13px] text-muted-foreground">
+                This event uses the activity you right-clicked. There is no pattern to type.
+              </p>
+            </>
           )}
 
           <div className="grid gap-3 rounded-lg border bg-secondary/40 p-3">
@@ -467,8 +512,12 @@ function SoundRuleEditor({
               aria-label="Choose local sound file"
               className="w-full cursor-pointer text-xs text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-xs file:font-medium file:text-foreground hover:file:bg-accent"
               onChange={(event) => {
-                setFile(event.target.files?.[0] ?? null);
+                const selected = event.target.files?.[0] ?? null;
+                setFile(selected);
                 setError(null);
+                // Choosing a file is also the natural way to turn on a new,
+                // previously empty preset. An existing disabled rule stays off.
+                if (selected && !draft.enabled && !draft.audioId && !draft.audioData) patch({ enabled: true });
                 event.target.value = "";
               }}
             />
@@ -478,7 +527,10 @@ function SoundRuleEditor({
                 variant="ghost"
                 size="sm"
                 className="w-fit px-0 text-muted-foreground"
-                onClick={() => setFile(null)}
+                onClick={() => {
+                  setFile(null);
+                  if (!draft.audioId && !draft.audioData) patch({ enabled: false });
+                }}
               >
                 Cancel new file selection
               </Button>
@@ -494,9 +546,9 @@ function SoundRuleEditor({
                 onChange={(cooldown) => patch({ cooldown })}
               />
             </Field>
-            <Field label={`Rule volume: ${draft.volume}%`} htmlFor={`${cooldownId}-volume`}>
+            <Field label={`Volume: ${draft.volume}%`} htmlFor={volumeId}>
               <input
-                id={`${cooldownId}-volume`}
+                id={volumeId}
                 type="range"
                 min={0}
                 max={100}
@@ -509,7 +561,11 @@ function SoundRuleEditor({
           </div>
 
           <Row label="Event enabled" hint="You can change this later from the events list.">
-            <Switch checked={draft.enabled} onCheckedChange={(enabled) => patch({ enabled })} />
+            <Switch
+              checked={draft.enabled}
+              onCheckedChange={(enabled) => patch({ enabled })}
+              aria-label="Enable this sound event"
+            />
           </Row>
 
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -519,12 +575,7 @@ function SoundRuleEditor({
             </Button>
             <Button
               type="submit"
-              disabled={
-                saving ||
-                !draft.name.trim() ||
-                (!isGold && !draft.pattern.trim()) ||
-                (draft.enabled && !hasAudio)
-              }
+              disabled={saving || !draft.name.trim() || (isCustom && !draft.pattern.trim()) || (draft.enabled && !hasAudio)}
             >
               {saving ? "Saving…" : "Save event"}
             </Button>

@@ -1,17 +1,107 @@
-/** Hub-side sound rules. These are deliberately separate from the bot's alarms. */
+/** Ready-made Hub sound events. Patterns stay internal; the UI only shows presets. */
+export const SOUND_PRESET_IDS = [
+  "goldDrop",
+  "itemDrop",
+  "uniqueAppeared",
+  "uniqueKilled",
+  "lowHp",
+  "queue",
+  "disconnect",
+] as const;
+
+export type SoundPresetId = (typeof SOUND_PRESET_IDS)[number];
+export type SoundRulePreset = SoundPresetId | "custom";
+export type SoundSource = "log" | "gold" | "chat" | "items" | "hp" | "queue" | "connection";
+
+export interface SoundPresetDefinition {
+  id: SoundPresetId;
+  name: string;
+  description: string;
+  /** The primary feed for this preset, also used by older saved rules. */
+  source: SoundSource;
+  channel?: string;
+  /** Internal log matching. These are never presented as editable code. */
+  logPatterns?: readonly string[];
+  /** Internal chat matching, normally restricted by `channel`. */
+  chatPatterns?: readonly string[];
+  defaultCooldown?: number;
+}
+
+export const SOUND_PRESETS: readonly SoundPresetDefinition[] = [
+  {
+    id: "goldDrop",
+    name: "Gold drop",
+    description: "Plays when gold is picked up.",
+    source: "gold",
+    // OasisBot writes this line when the floor-to-inventory packet contains gold.
+    logPatterns: ["Picked up [*] gold", "Gold dropped: *"],
+    defaultCooldown: 1.8,
+  },
+  {
+    id: "itemDrop",
+    name: "Item pickup",
+    description: "Plays when an item is picked up.",
+    source: "log",
+    logPatterns: ["Picked up item [*]"],
+    defaultCooldown: 1,
+  },
+  {
+    id: "uniqueAppeared",
+    name: "Unique appeared",
+    description: "Plays when a unique appears.",
+    source: "chat",
+    channel: "unique",
+    chatPatterns: ["* has appeared"],
+    defaultCooldown: 2,
+  },
+  {
+    id: "uniqueKilled",
+    name: "Unique defeated",
+    description: "Plays when a unique is killed or disappears.",
+    source: "chat",
+    channel: "unique",
+    chatPatterns: ["* has killed *", "* has disappeared"],
+    defaultCooldown: 2,
+  },
+  {
+    id: "lowHp",
+    name: "Low HP",
+    description: "Plays when HP crosses below 30%.",
+    source: "hp",
+    defaultCooldown: 5,
+  },
+  {
+    id: "queue",
+    name: "Server queue",
+    description: "Plays when the server queue starts.",
+    source: "queue",
+    defaultCooldown: 5,
+  },
+  {
+    id: "disconnect",
+    name: "Disconnected",
+    description: "Plays when the Hub loses the bot connection.",
+    source: "connection",
+    defaultCooldown: 5,
+  },
+];
+
+export const DEFAULT_SOUND_PRESETS = ["goldDrop", "itemDrop", "uniqueAppeared", "uniqueKilled"] as const;
+
 export interface SoundAlertRule {
   id: string;
+  /** A ready-made preset, or custom for a legacy/right-clicked activity rule. */
+  preset: SoundRulePreset;
   name: string;
-  /** What makes this rule fire: log text, chat, or the character's Gold total. */
-  source: "log" | "gold" | "chat";
-  /** Optional chat channel restriction, such as unique or party. */
+  /** Internal feed information, retained for backwards compatibility. */
+  source: SoundSource;
   channel?: string;
-  /** Case-insensitive log or chat text. An asterisk matches changing details. */
+  /** Internal matching text for custom rules and older saved rules. */
   pattern: string;
   enabled: boolean;
   /** Seconds between two plays of this rule. Zero disables the cooldown. */
   cooldown: number;
-  /** Rule volume, multiplied by the master volume. */
+  /** This event's own volume, from 0 to 100. */
   volume: number;
   /** Key of the locally stored audio file. */
   audioId: string | null;
@@ -21,9 +111,6 @@ export interface SoundAlertRule {
 }
 
 export interface SoundAlertSettings {
-  enabled: boolean;
-  /** Master volume, from 0 to 100. */
-  volume: number;
   rules: SoundAlertRule[];
 }
 
@@ -36,8 +123,34 @@ export function makeSoundId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+export function getSoundPreset(id: SoundRulePreset | undefined): SoundPresetDefinition | undefined {
+  return id && id !== "custom" ? SOUND_PRESETS.find((preset) => preset.id === id) : undefined;
+}
+
+function firstPattern(preset: SoundPresetDefinition): string {
+  return preset.logPatterns?.[0] ?? preset.chatPatterns?.[0] ?? "";
+}
+
+export function createPresetRule(id: SoundPresetId): SoundAlertRule {
+  const preset = getSoundPreset(id)!;
+  const rule: SoundAlertRule = {
+    id: `preset-${id}`,
+    preset: id,
+    name: preset.name,
+    source: preset.source,
+    pattern: firstPattern(preset),
+    enabled: false,
+    cooldown: preset.defaultCooldown ?? 1,
+    volume: 100,
+    audioId: null,
+    audioName: "",
+  };
+  if (preset.channel) rule.channel = preset.channel;
+  return rule;
+}
+
 export function defaultSoundAlertSettings(): SoundAlertSettings {
-  return { enabled: true, volume: 70, rules: [] };
+  return { rules: DEFAULT_SOUND_PRESETS.map(createPresetRule) };
 }
 
 function numberInRange(value: unknown, fallback: number, min: number, max: number): number {
@@ -46,65 +159,111 @@ function numberInRange(value: unknown, fallback: number, min: number, max: numbe
     : fallback;
 }
 
-/** Keep old accounts working when the sound page is first added. */
-export function normaliseSoundAlertSettings(value: unknown): SoundAlertSettings {
-  const fallback = defaultSoundAlertSettings();
-  if (typeof value !== "object" || value === null) return fallback;
-  const stored = value as Partial<SoundAlertSettings>;
-  const rules = Array.isArray(stored.rules)
-    ? stored.rules.map((candidate, index): SoundAlertRule => {
-        const rule: Partial<SoundAlertRule> =
-          typeof candidate === "object" && candidate !== null ? candidate : {};
-        const pattern = typeof rule.pattern === "string" ? rule.pattern : "";
-        const name = typeof rule.name === "string" && rule.name.trim() ? rule.name : pattern || `Sound event ${index + 1}`;
-        const audioId = typeof rule.audioId === "string" && rule.audioId ? rule.audioId : null;
-        const audioData = typeof rule.audioData === "string" && rule.audioData ? rule.audioData : undefined;
-        return {
-          id: typeof rule.id === "string" && rule.id ? rule.id : makeSoundId(),
-          name,
-          source: rule.source === "gold" || rule.source === "chat" ? rule.source : "log",
-          channel: typeof rule.channel === "string" && rule.channel ? rule.channel : undefined,
-          pattern,
-          enabled: typeof rule.enabled === "boolean" ? rule.enabled : true,
-          cooldown: numberInRange(rule.cooldown, 1, 0, SOUND_COOLDOWN_MAX),
-          volume: numberInRange(rule.volume, 100, 0, 100),
-          audioId,
-          audioName: typeof rule.audioName === "string" ? rule.audioName : "",
-          audioData,
-        };
-      })
-    : [];
+const SOURCES: readonly SoundSource[] = ["log", "gold", "chat", "items", "hp", "queue", "connection"];
 
-  return {
-    enabled: typeof stored.enabled === "boolean" ? stored.enabled : fallback.enabled,
-    volume: numberInRange(stored.volume, fallback.volume, 0, 100),
-    rules,
+function isSource(value: unknown): value is SoundSource {
+  return typeof value === "string" && SOURCES.includes(value as SoundSource);
+}
+
+function isPreset(value: unknown): value is SoundRulePreset {
+  return value === "custom" || (typeof value === "string" && SOUND_PRESET_IDS.includes(value as SoundPresetId));
+}
+
+/** Infer a preset for an old rule or a right-clicked activity item. */
+export function inferSoundPreset(
+  source: SoundSource,
+  channel: string | undefined,
+  message: string,
+): SoundRulePreset {
+  if (source === "gold") return "goldDrop";
+  if (source === "items") return "itemDrop";
+  if (source === "hp") return "lowHp";
+  if (source === "queue") return "queue";
+  if (source === "connection") return "disconnect";
+
+  const text = message.toLowerCase();
+  if (source === "chat" && channel === "unique") {
+    if (text.includes("has killed") || text.includes("has disappeared")) return "uniqueKilled";
+    if (text.includes("has appeared")) return "uniqueAppeared";
+  }
+  if (source === "log") {
+    if (/picked up\s*\[.*\]\s*gold|gold dropped/i.test(message)) return "goldDrop";
+    if (/picked up item/i.test(message)) return "itemDrop";
+  }
+  return "custom";
+}
+
+function normaliseRule(candidate: unknown, index: number): SoundAlertRule {
+  const rule: Partial<SoundAlertRule> = typeof candidate === "object" && candidate !== null ? candidate : {};
+  const source = isSource(rule.source) ? rule.source : "log";
+  const channel = typeof rule.channel === "string" && rule.channel ? rule.channel : undefined;
+  const pattern = typeof rule.pattern === "string" ? rule.pattern : "";
+  const preset = isPreset(rule.preset)
+    ? rule.preset
+    : inferSoundPreset(source, channel, pattern);
+  const definition = getSoundPreset(preset);
+  const audioId = typeof rule.audioId === "string" && rule.audioId ? rule.audioId : null;
+  const audioData = typeof rule.audioData === "string" && rule.audioData ? rule.audioData : undefined;
+
+  const normalised: SoundAlertRule = {
+    id: typeof rule.id === "string" && rule.id ? rule.id : definition ? `preset-${preset}` : makeSoundId(),
+    preset,
+    name: definition?.name ?? (typeof rule.name === "string" && rule.name.trim() ? rule.name : `Custom event ${index + 1}`),
+    source: definition?.source ?? source,
+    pattern: definition ? firstPattern(definition) : pattern,
+    enabled: typeof rule.enabled === "boolean" ? rule.enabled : true,
+    cooldown: numberInRange(rule.cooldown, definition?.defaultCooldown ?? 1, 0, SOUND_COOLDOWN_MAX),
+    volume: numberInRange(rule.volume, 100, 0, 100),
+    audioId,
+    audioName: typeof rule.audioName === "string" ? rule.audioName : "",
   };
+  const normalisedChannel = definition?.channel ?? channel;
+  if (normalisedChannel) normalised.channel = normalisedChannel;
+  if (audioData) normalised.audioData = audioData;
+  return normalised;
 }
 
 /**
- * Turn a right-clicked log line into a useful rule. Numbers are replaced with
- * wildcards so a new gold amount still matches the same event.
+ * Migrate the first sound-page version without asking the user to understand
+ * patterns. The four useful defaults are present even for older accounts.
+ * Legacy master controls are folded into the individual rules once.
  */
+export function normaliseSoundAlertSettings(value: unknown): SoundAlertSettings {
+  if (typeof value !== "object" || value === null) return defaultSoundAlertSettings();
+  const stored = value as { enabled?: unknown; volume?: unknown; rules?: unknown };
+  const storedRules = Array.isArray(stored.rules) ? stored.rules : [];
+  const legacyVolume = numberInRange(stored.volume, 100, 0, 100);
+  const rules = storedRules.map((candidate, index) => {
+    const rule = normaliseRule(candidate, index);
+    // The old page multiplied master volume by rule volume. Preserve that
+    // loudness once, then let each row control its own volume independently.
+    if (typeof stored.volume === "number") rule.volume = numberInRange((rule.volume * legacyVolume) / 100, 100, 0, 100);
+    if (stored.enabled === false) rule.enabled = false;
+    return rule;
+  });
+
+  for (const id of DEFAULT_SOUND_PRESETS) {
+    if (!rules.some((rule) => rule.preset === id)) rules.push(createPresetRule(id));
+  }
+  return { rules };
+}
+
+/** Turn a right-clicked activity into an internal custom rule, if no preset fits. */
 export function patternFromMessage(message: string): string {
   const clean = message.trim().replace(/\s+/g, " ");
   if (!clean) return "";
-  const generalised = clean.replace(/\d[\d,.]*/g, "*");
-  return (generalised || clean).slice(0, 240);
+  return clean.replace(/\d[\d,.]*/g, "*").slice(0, 240);
 }
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Match a rule without allowing a user-entered pattern to become a regex. */
+/** Match without allowing an activity's text to become a regular expression. */
 export function matchesSoundPattern(pattern: string, message: string): boolean {
   const needle = pattern.trim();
   if (!needle) return false;
-  const source = needle
-    .split("*")
-    .map(escapeRegExp)
-    .join(".*");
+  const source = needle.split("*").map(escapeRegExp).join(".*");
   try {
     return new RegExp(source, "i").test(message);
   } catch {
@@ -112,9 +271,64 @@ export function matchesSoundPattern(pattern: string, message: string): boolean {
   }
 }
 
+export function isGoldSoundRule(rule: SoundAlertRule): boolean {
+  return rule.preset === "goldDrop" || rule.source === "gold";
+}
+
+/** Match a log line against either a preset or a legacy custom rule. */
+export function ruleMatchesLog(rule: SoundAlertRule, message: string): boolean {
+  const preset = getSoundPreset(rule.preset);
+  if (preset?.logPatterns) return preset.logPatterns.some((pattern) => matchesSoundPattern(pattern, message));
+  return rule.source === "log" && matchesSoundPattern(rule.pattern, message);
+}
+
+/** Match a chat message against either a preset or a legacy custom rule. */
+export function ruleMatchesChat(rule: SoundAlertRule, message: string, channel: string): boolean {
+  const preset = getSoundPreset(rule.preset);
+  if (preset?.chatPatterns) {
+    if (preset.channel && preset.channel !== channel) return false;
+    return preset.chatPatterns.some((pattern) => matchesSoundPattern(pattern, message));
+  }
+  return (
+    rule.source === "chat" &&
+    (!rule.channel || rule.channel === channel) && matchesSoundPattern(rule.pattern, message)
+  );
+}
+
+/** Read the amount from OasisBot's actual gold-pickup log line. */
+export function goldAmountFromMessage(message: string): number | null {
+  const match = message.match(/picked up\s*\[([\d,]+)\]\s*gold/i);
+  if (!match) return null;
+  const amount = Number(match[1].replace(/,/g, ""));
+  return Number.isFinite(amount) ? amount : null;
+}
+
 const DATABASE_NAME = "oasisbot-hub-sound-alerts";
 const STORE_NAME = "audio";
 let database: Promise<IDBDatabase> | null = null;
+
+// A just-selected file is available immediately, without waiting for IndexedDB.
+// This also makes the Test button reliable in browsers with autoplay rules.
+const sessionAudio = new Map<string, string>();
+
+export function registerSoundAudio(id: string, file: Blob): string {
+  const previous = sessionAudio.get(id);
+  if (previous) URL.revokeObjectURL(previous);
+  const url = URL.createObjectURL(file);
+  sessionAudio.set(id, url);
+  return url;
+}
+
+export function registeredSoundAudio(id: string): string | undefined {
+  return sessionAudio.get(id);
+}
+
+function releaseRegisteredSoundAudio(id: string): void {
+  const url = sessionAudio.get(id);
+  if (!url) return;
+  URL.revokeObjectURL(url);
+  sessionAudio.delete(id);
+}
 
 interface StoredAudio {
   id: string;
@@ -122,9 +336,7 @@ interface StoredAudio {
 }
 
 function openDatabase(): Promise<IDBDatabase> {
-  if (typeof indexedDB === "undefined") {
-    return Promise.reject(new Error("IndexedDB is not available"));
-  }
+  if (typeof indexedDB === "undefined") return Promise.reject(new Error("IndexedDB is not available"));
   if (!database) {
     database = new Promise((resolve, reject) => {
       const request = indexedDB.open(DATABASE_NAME, 1);
@@ -166,10 +378,6 @@ function fileToDataUrl(file: File): Promise<string> {
   });
 }
 
-/**
- * Copy the chosen file into the Hub's local storage. The data-URL fallback is
- * useful in restricted WebViews; normal browsers and Tauri use IndexedDB.
- */
 export async function saveSoundAudio(id: string, file: File): Promise<{ dataUrl?: string }> {
   try {
     await withStore("readwrite", (store) => store.put({ id, blob: file } satisfies StoredAudio));
@@ -182,7 +390,10 @@ export async function saveSoundAudio(id: string, file: File): Promise<{ dataUrl?
 
 export async function loadSoundAudio(id: string): Promise<Blob | null> {
   try {
-    const record = await withStore<StoredAudio | undefined>("readonly", (store) => store.get(id) as IDBRequest<StoredAudio | undefined>);
+    const record = await withStore<StoredAudio | undefined>(
+      "readonly",
+      (store) => store.get(id) as IDBRequest<StoredAudio | undefined>,
+    );
     return record?.blob ?? null;
   } catch {
     return null;
@@ -190,6 +401,7 @@ export async function loadSoundAudio(id: string): Promise<Blob | null> {
 }
 
 export async function deleteSoundAudio(id: string): Promise<void> {
+  releaseRegisteredSoundAudio(id);
   try {
     await withStore("readwrite", (store) => store.delete(id));
   } catch {

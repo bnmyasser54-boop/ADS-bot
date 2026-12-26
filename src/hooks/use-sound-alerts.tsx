@@ -10,20 +10,28 @@ import {
 } from "react";
 import { toast } from "sonner";
 
-import type { ChatMessage } from "@/lib/bridge/data";
+import type { ChatMessage, ServerQueue, Vitals } from "@/lib/bridge/data";
 import type { ConnectionState, LogEntry } from "@/lib/bridge/types";
 import {
   deleteSoundAudio,
+  goldAmountFromMessage,
+  isGoldSoundRule,
   loadSoundAudio,
-  matchesSoundPattern,
+  registeredSoundAudio,
+  ruleMatchesChat,
+  ruleMatchesLog,
   type SoundAlertRule,
   type SoundAlertSettings,
+  type SoundPresetId,
+  type SoundSource,
 } from "@/lib/sound-alerts";
 
 export interface SoundEditorRequest {
   rule?: SoundAlertRule;
-  source?: SoundAlertRule["source"];
+  preset?: SoundPresetId;
+  source?: SoundSource;
   channel?: string;
+  /** Internal only: created from a right-clicked activity, never edited as code. */
   pattern?: string;
   name?: string;
 }
@@ -31,7 +39,7 @@ export interface SoundEditorRequest {
 export interface SoundContextTarget {
   message: string;
   label?: string;
-  source?: SoundAlertRule["source"];
+  source?: SoundSource;
   channel?: string;
   x: number;
   y: number;
@@ -41,12 +49,11 @@ interface SoundAlertContextValue {
   settings: SoundAlertSettings;
   editor: SoundEditorRequest | null;
   contextTarget: SoundContextTarget | null;
-  updateSettings: (settings: SoundAlertSettings) => void;
   saveRule: (rule: SoundAlertRule) => void;
   patchRule: (id: string, patch: Partial<SoundAlertRule>) => void;
   removeRule: (id: string) => void;
   playTest: (rule: SoundAlertRule) => Promise<boolean>;
-  openEditor: (request?: SoundEditorRequest) => void;
+  openEditor: (request: SoundEditorRequest) => void;
   closeEditor: () => void;
   openContextMenu: (target: Omit<SoundContextTarget, "x" | "y">, x: number, y: number) => void;
   closeContextMenu: () => void;
@@ -69,23 +76,36 @@ interface SoundAlertProviderProps {
   connection: ConnectionState;
   logs: LogEntry[];
   chat: ChatMessage[];
-  gold: number | null;
+  vitals: Vitals | null;
+  queue: ServerQueue | null;
   characterName: string | null;
   settings: SoundAlertSettings;
   onChange: (settings: SoundAlertSettings) => void;
   children: ReactNode;
 }
 
+interface GoldSignal {
+  at: number;
+  amount: number | null;
+  source: "log" | "vitals";
+}
+
+const LOW_HP_RATIO = 0.3;
+
+function isPlayableSoundRule(rule: SoundAlertRule): boolean {
+  return rule.enabled && Boolean(rule.audioId || rule.audioData);
+}
+
 /**
- * Owns Hub sounds independently of the bridge's log history. In particular,
- * the first log snapshot is marked as seen instead of playing a burst of old
- * alerts after a reconnect.
+ * Owns Hub sounds independently of the bot's per-character alarms. The first
+ * feed snapshot is marked as seen instead of playing a burst of old alerts.
  */
 export function SoundAlertProvider({
   connection,
   logs,
   chat,
-  gold,
+  vitals,
+  queue,
   characterName,
   settings,
   onChange,
@@ -99,7 +119,8 @@ export function SoundAlertProvider({
   onChangeRef.current = onChange;
 
   const audioUrls = useRef(new Map<string, string>());
-  const activeAudio = useRef(new Set<HTMLAudioElement>());
+  // The element and its rule id let a row switch off its own playing sound.
+  const activeAudio = useRef(new Map<HTMLAudioElement, string>());
   const lastPlayed = useRef(new Map<string, number>());
   const knownLogs = useRef(new Set<string>());
   const logsPrimed = useRef(false);
@@ -107,8 +128,16 @@ export function SoundAlertProvider({
   const knownChat = useRef(new Set<string>());
   const chatPrimed = useRef(false);
   const latestChatTime = useRef(0);
-  const previousGold = useRef<number | null>(null);
-  const goldCharacter = useRef<string | null>(null);
+  const previousVitals = useRef<{
+    character: string;
+    gold: number;
+    hp: number;
+    maxHp: number;
+  } | null>(null);
+  const recentGoldSignals = useRef<GoldSignal[]>([]);
+  const queuePrimed = useRef(false);
+  const queueActive = useRef(false);
+  const previousConnection = useRef(connection);
   const playbackWarningShown = useRef(false);
 
   const updateSettings = useCallback((next: SoundAlertSettings) => {
@@ -119,11 +148,16 @@ export function SoundAlertProvider({
   const saveRule = useCallback(
     (rule: SoundAlertRule) => {
       const current = settingsRef.current;
-      const previous = current.rules.find((candidate) => candidate.id === rule.id);
+      // A preset has one row. Re-saving it replaces that row rather than
+      // creating a second sound for the same event.
+      const previous =
+        current.rules.find((candidate) => candidate.id === rule.id) ??
+        (rule.preset !== "custom" ? current.rules.find((candidate) => candidate.preset === rule.preset) : undefined);
       const rules = previous
-        ? current.rules.map((candidate) => (candidate.id === rule.id ? rule : candidate))
+        ? current.rules.map((candidate) => (candidate.id === previous.id ? { ...rule, id: previous.id } : candidate))
         : [...current.rules, rule];
-      updateSettings({ ...current, rules });
+      updateSettings({ rules });
+      lastPlayed.current.delete(previous?.id ?? rule.id);
 
       const oldAudio = previous?.audioId;
       if (oldAudio && oldAudio !== rule.audioId && !rules.some((candidate) => candidate.audioId === oldAudio)) {
@@ -137,7 +171,6 @@ export function SoundAlertProvider({
     (id: string, patch: Partial<SoundAlertRule>) => {
       const current = settingsRef.current;
       updateSettings({
-        ...current,
         rules: current.rules.map((rule) => (rule.id === id ? { ...rule, ...patch } : rule)),
       });
     },
@@ -150,7 +183,7 @@ export function SoundAlertProvider({
       const removed = current.rules.find((rule) => rule.id === id);
       const rules = current.rules.filter((rule) => rule.id !== id);
       lastPlayed.current.delete(id);
-      updateSettings({ ...current, rules });
+      updateSettings({ rules });
       if (removed?.audioId && !rules.some((rule) => rule.audioId === removed.audioId)) {
         void deleteSoundAudio(removed.audioId);
       }
@@ -159,6 +192,10 @@ export function SoundAlertProvider({
   );
 
   const getAudioUrl = useCallback(async (rule: SoundAlertRule): Promise<string> => {
+    // Prefer the file just chosen in this session. IndexedDB can be slow or
+    // unavailable in an elevated WebView2 window.
+    const session = rule.audioId ? registeredSoundAudio(rule.audioId) : undefined;
+    if (session) return session;
     if (rule.audioData) return rule.audioData;
     if (!rule.audioId) throw new Error("Choose a local sound file first");
     const cached = audioUrls.current.get(rule.audioId);
@@ -172,8 +209,7 @@ export function SoundAlertProvider({
 
   const playRule = useCallback(
     async (rule: SoundAlertRule, test = false): Promise<boolean> => {
-      const current = settingsRef.current;
-      if (!test && (!current.enabled || !rule.enabled)) return false;
+      if (!test && !rule.enabled) return false;
       if (!rule.audioId && !rule.audioData) {
         if (test) toast.error("Choose a local sound first");
         return false;
@@ -182,10 +218,14 @@ export function SoundAlertProvider({
       let audio: HTMLAudioElement | null = null;
       try {
         const url = await getAudioUrl(rule);
+        // The row may have been switched off while the file was loading.
+        if (!test && !rule.enabled) return false;
         const element = new Audio(url);
         audio = element;
-        element.volume = Math.min(1, Math.max(0, (current.volume * rule.volume) / 10_000));
-        activeAudio.current.add(element);
+        element.preload = "auto";
+        // Each row owns its volume; there is no collective-only volume.
+        element.volume = Math.min(1, Math.max(0, rule.volume / 100));
+        activeAudio.current.set(element, rule.id);
         const release = () => activeAudio.current.delete(element);
         element.addEventListener("ended", release, { once: true });
         element.addEventListener("error", release, { once: true });
@@ -206,7 +246,7 @@ export function SoundAlertProvider({
           playbackWarningShown.current = true;
           toast.error(blocked ? "The Hub blocked automatic sound" : "The sound couldn't play", {
             description: blocked
-              ? "Open Sound alerts and press Test once to allow audio in this browser."
+              ? "Open Sound events and press Test on one event once to allow audio in this browser."
               : cause instanceof Error
                 ? cause.message
                 : String(cause),
@@ -227,12 +267,39 @@ export function SoundAlertProvider({
       // Reserve the slot before the asynchronous file load, so a batch of
       // identical lines cannot start several sounds at once.
       lastPlayed.current.set(rule.id, now);
-      void playRule(rule);
+      void playRule(rule).then((played) => {
+        // A missing file or a temporary autoplay rejection must not lock the
+        // event out for its whole cooldown after the problem is fixed.
+        if (!played) lastPlayed.current.delete(rule.id);
+      });
     },
     [playRule],
   );
 
-  const openEditor = useCallback((request: SoundEditorRequest = {}) => {
+  /**
+   * Gold can arrive as a log line and as a vitals update in the same polling
+   * round. Remember the signal briefly so those two views play only once.
+   */
+  const markGoldSignal = useCallback((amount: number | null, source: GoldSignal["source"]): boolean => {
+    const now = Date.now();
+    recentGoldSignals.current = recentGoldSignals.current.filter((signal) => now - signal.at < 10_000);
+    const duplicate = recentGoldSignals.current.some((signal) => {
+      // Two events from the same feed are two events; only merge the log and
+      // vitals views of one drop. The rule's own cooldown handles repetition.
+      if (signal.source === source) return false;
+      const elapsed = now - signal.at;
+      if (elapsed >= 6_000) return false;
+      if (elapsed < 1_500) return true;
+      if (signal.amount !== null && amount !== null) return signal.amount === amount;
+      // If an older/server-specific line has no parseable amount, use a
+      // slightly wider window rather than playing the same drop twice.
+      return elapsed < 4_000;
+    });
+    if (!duplicate) recentGoldSignals.current.push({ at: now, amount, source });
+    return !duplicate;
+  }, []);
+
+  const openEditor = useCallback((request: SoundEditorRequest) => {
     setContextTarget(null);
     setEditor(request);
   }, []);
@@ -246,31 +313,39 @@ export function SoundAlertProvider({
   );
   const closeContextMenu = useCallback(() => setContextTarget(null), []);
 
+  // Turning off a row stops its own currently playing sound, without touching
+  // any other event or the bot's separate per-character sound system.
   useEffect(() => {
-    if (!settings.enabled) activeAudio.current.forEach((audio) => audio.pause());
-  }, [settings.enabled]);
+    activeAudio.current.forEach((ruleId, audio) => {
+      const rule = settings.rules.find((candidate) => candidate.id === ruleId);
+      if (!rule?.enabled) audio.pause();
+      else audio.volume = Math.min(1, Math.max(0, rule.volume / 100));
+    });
+  }, [settings.rules]);
 
-  // Warm the local files before a Test click or a live event, so IndexedDB
-  // latency does not consume the browser's user-activation window.
+  // Warm local files before a Test click or a live event, so IndexedDB latency
+  // does not consume the browser's user-activation window.
   useEffect(() => {
     settings.rules.forEach((rule) => {
-      if (rule.audioId && !rule.audioData && !audioUrls.current.has(rule.audioId)) {
+      if (rule.audioId && !rule.audioData && !audioUrls.current.has(rule.audioId) && !registeredSoundAudio(rule.audioId)) {
         void getAudioUrl(rule).catch(() => undefined);
       }
     });
   }, [getAudioUrl, settings.rules]);
 
   // A disconnected bridge can replay its history when it comes back. Re-arm
-  // the history guard on that transition, without clearing IDs already seen.
+  // the history guards on that transition, without clearing IDs already seen.
   useEffect(() => {
     if (connection === "disconnected") {
       logsPrimed.current = false;
       chatPrimed.current = false;
+      queuePrimed.current = false;
+      previousVitals.current = null;
     }
   }, [connection]);
 
-  // Only new log IDs can make a sound. This also prevents reconnect history
-  // from replaying alerts while the user is on another page.
+  // Only new log IDs can make a sound. Gold presets also listen to the actual
+  // OasisBot gold-pickup line; custom log rules keep their legacy matching.
   useEffect(() => {
     const entries = [...logs].sort((left, right) => left.time - right.time);
     if (connection !== "connected") {
@@ -278,11 +353,9 @@ export function SoundAlertProvider({
       return;
     }
     if (!logsPrimed.current) {
-      // The first connected snapshot may be old history, even when it arrived
-      // after a period with no logs at all.
       entries.forEach((entry) => knownLogs.current.add(entry.id));
       logsPrimed.current = true;
-      latestLogTime.current = Math.max(Date.now(), ...entries.map((entry) => entry.time));
+      latestLogTime.current = entries.length ? Math.max(...entries.map((entry) => entry.time)) : 0;
       return;
     }
 
@@ -290,21 +363,24 @@ export function SoundAlertProvider({
       (entry) => !knownLogs.current.has(entry.id) && entry.time >= latestLogTime.current,
     );
     entries.forEach((entry) => knownLogs.current.add(entry.id));
-    if (entries.length) {
-      latestLogTime.current = Math.max(latestLogTime.current, ...entries.map((entry) => entry.time));
-    }
+    if (entries.length) latestLogTime.current = Math.max(latestLogTime.current, ...entries.map((entry) => entry.time));
     if (!fresh.length) return;
-    const current = settingsRef.current;
-    if (!current.enabled) return;
 
     for (const entry of fresh) {
-      for (const rule of current.rules) {
-        if (rule.source !== "log") continue;
-        if (!matchesSoundPattern(rule.pattern, entry.message)) continue;
-        triggerRule(rule);
+      const rules = settingsRef.current.rules;
+      const goldRules = rules.filter(
+        (rule) => isGoldSoundRule(rule) && isPlayableSoundRule(rule) && ruleMatchesLog(rule, entry.message),
+      );
+      if (goldRules.length && markGoldSignal(goldAmountFromMessage(entry.message), "log")) {
+        goldRules.forEach(triggerRule);
+      }
+      for (const rule of rules) {
+        // Gold is handled above so its log and vitals signals share one
+        // duplicate guard. Other matching log rules play independently.
+        if (!isGoldSoundRule(rule) && ruleMatchesLog(rule, entry.message)) triggerRule(rule);
       }
     }
-  }, [connection, logs, triggerRule]);
+  }, [connection, logs, markGoldSignal, triggerRule]);
 
   // Chat has its own feed (the unique notices use the unique channel), so it
   // needs the same history guard as the log rather than replaying old messages.
@@ -317,7 +393,7 @@ export function SoundAlertProvider({
     if (!chatPrimed.current) {
       entries.forEach((entry) => knownChat.current.add(entry.id));
       chatPrimed.current = true;
-      latestChatTime.current = Math.max(Date.now(), ...entries.map((entry) => entry.time));
+      latestChatTime.current = entries.length ? Math.max(...entries.map((entry) => entry.time)) : 0;
       return;
     }
 
@@ -325,20 +401,14 @@ export function SoundAlertProvider({
       (entry) => !knownChat.current.has(entry.id) && entry.time >= latestChatTime.current,
     );
     entries.forEach((entry) => knownChat.current.add(entry.id));
-    if (entries.length) {
-      latestChatTime.current = Math.max(latestChatTime.current, ...entries.map((entry) => entry.time));
-    }
+    if (entries.length) latestChatTime.current = Math.max(latestChatTime.current, ...entries.map((entry) => entry.time));
     if (!fresh.length) return;
-    const current = settingsRef.current;
-    if (!current.enabled) return;
 
     for (const entry of fresh) {
-      for (const rule of current.rules) {
-        if (rule.source !== "chat") continue;
-        if (rule.channel && rule.channel !== entry.channel) continue;
+      for (const rule of settingsRef.current.rules) {
         if (
-          !matchesSoundPattern(rule.pattern, entry.text) &&
-          !matchesSoundPattern(rule.pattern, `${entry.sender}: ${entry.text}`)
+          !ruleMatchesChat(rule, entry.text, entry.channel) &&
+          !ruleMatchesChat(rule, `${entry.sender}: ${entry.text}`, entry.channel)
         ) {
           continue;
         }
@@ -347,32 +417,76 @@ export function SoundAlertProvider({
     }
   }, [chat, connection, triggerRule]);
 
-  // Right-clicking Gold uses the actual vitals feed, rather than relying on a
-  // particular log wording. Spending gold (a decrease) never makes a sound.
+  // Vitals are a fallback for Gold and the low-HP preset. A character change or
+  // the first snapshot establishes a baseline instead of playing old history.
   useEffect(() => {
-    if (!characterName || gold === null) {
-      goldCharacter.current = characterName;
-      previousGold.current = null;
+    if (connection !== "connected") {
+      previousVitals.current = null;
       return;
     }
-    if (goldCharacter.current !== characterName) {
-      goldCharacter.current = characterName;
-      previousGold.current = gold;
+    // A single incomplete data response must not erase the last valid baseline;
+    // otherwise the next real Gold increase can be mistaken for a new baseline.
+    if (!characterName || !vitals) return;
+    const currentVitals = {
+      character: characterName,
+      gold: vitals.gold,
+      hp: vitals.hp,
+      maxHp: vitals.maxHp,
+    };
+    const previous = previousVitals.current;
+    previousVitals.current = currentVitals;
+    if (!previous || previous.character !== characterName) return;
+
+    if (vitals.gold > previous.gold) {
+      const goldRules = settingsRef.current.rules.filter(
+        (rule) => isGoldSoundRule(rule) && isPlayableSoundRule(rule),
+      );
+      if (goldRules.length && markGoldSignal(vitals.gold - previous.gold, "vitals")) goldRules.forEach(triggerRule);
+    }
+
+    const previousRatio = previous.maxHp > 0 ? previous.hp / previous.maxHp : 1;
+    const currentRatio = vitals.maxHp > 0 ? vitals.hp / vitals.maxHp : 1;
+    if (previousRatio >= LOW_HP_RATIO && currentRatio < LOW_HP_RATIO) {
+      settingsRef.current.rules.forEach((rule) => {
+        if (rule.preset === "lowHp" || rule.source === "hp") triggerRule(rule);
+      });
+    }
+  }, [characterName, connection, markGoldSignal, triggerRule, vitals]);
+
+  // Queue sounds are for the transition into a queue, not every poll while
+  // the queue remains active.
+  useEffect(() => {
+    const active = queue !== null;
+    if (connection !== "connected") {
+      queueActive.current = active;
       return;
     }
-    const previous = previousGold.current;
-    previousGold.current = gold;
-    if (previous === null || gold <= previous) return;
-    const current = settingsRef.current;
-    if (!current.enabled) return;
-    current.rules.forEach((rule) => {
-      if (rule.source === "gold") triggerRule(rule);
+    if (!queuePrimed.current) {
+      queuePrimed.current = true;
+      queueActive.current = active;
+      return;
+    }
+    const started = active && !queueActive.current;
+    queueActive.current = active;
+    if (!started) return;
+    settingsRef.current.rules.forEach((rule) => {
+      if (rule.preset === "queue" || rule.source === "queue") triggerRule(rule);
     });
-  }, [characterName, gold, triggerRule]);
+  }, [connection, queue, triggerRule]);
+
+  // Do not play a disconnect sound on the initial disconnected screen.
+  useEffect(() => {
+    const previous = previousConnection.current;
+    previousConnection.current = connection;
+    if (previous !== "connected" || connection !== "disconnected") return;
+    settingsRef.current.rules.forEach((rule) => {
+      if (rule.preset === "disconnect" || rule.source === "connection") triggerRule(rule);
+    });
+  }, [connection, triggerRule]);
 
   useEffect(
     () => () => {
-      activeAudio.current.forEach((audio) => audio.pause());
+      activeAudio.current.forEach((_, audio) => audio.pause());
       activeAudio.current.clear();
       audioUrls.current.forEach((url) => URL.revokeObjectURL(url));
       audioUrls.current.clear();
@@ -385,7 +499,6 @@ export function SoundAlertProvider({
       settings,
       editor,
       contextTarget,
-      updateSettings,
       saveRule,
       patchRule,
       removeRule,
@@ -399,7 +512,6 @@ export function SoundAlertProvider({
       settings,
       editor,
       contextTarget,
-      updateSettings,
       saveRule,
       patchRule,
       removeRule,

@@ -337,7 +337,8 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
       connection={connection}
       logs={logs}
       chat={data?.chat ?? []}
-      gold={data?.vitals?.gold ?? null}
+      vitals={data?.vitals ?? null}
+      queue={data?.queue ?? null}
       characterName={characterName}
       settings={account.soundAlerts ?? defaultSoundAlertSettings()}
       onChange={changeSoundAlerts}
