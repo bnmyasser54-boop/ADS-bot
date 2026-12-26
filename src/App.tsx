@@ -24,6 +24,7 @@ import { StatisticsMenu } from "@/components/menus/StatisticsMenu";
 import { TrainingMenu } from "@/components/menus/TrainingMenu";
 import { SandBackdrop } from "@/components/SandBackdrop";
 import { SettingsView } from "@/components/SettingsView";
+import { SoundAlertOverlays, SoundAlertsView } from "@/components/SoundAlerts";
 import { BottomNav, Sidebar } from "@/components/Sidebar";
 import { StopDialog } from "@/components/StopDialog";
 import { Toaster } from "@/components/ui/sonner";
@@ -32,11 +33,13 @@ import { BotContext, BotDataContext, BotStatusContext, type Bot } from "@/hooks/
 import { useAccounts, hostOf, portOf, type Account, type AccountChange } from "@/hooks/use-accounts";
 import { useBridge } from "@/hooks/use-bridge";
 import { useGameWindow } from "@/hooks/use-game-window";
+import { SoundAlertProvider } from "@/hooks/use-sound-alerts";
 import { useView } from "@/hooks/use-view";
 import { bridgeRequest, launchBotProcess } from "@/lib/bridge/transport";
 import type { BotCommand } from "@/lib/bridge/types";
 import { COMMANDS } from "@/lib/commands";
 import type { View } from "@/lib/pages";
+import { defaultSoundAlertSettings, type SoundAlertSettings } from "@/lib/sound-alerts";
 import { cn } from "@/lib/utils";
 
 /** The log is missing here because it also works without the bot's settings. */
@@ -319,6 +322,10 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
     void game.focus();
   }, [game.focus]);
   const openLog = useCallback(() => navigate("log"), [navigate]);
+  const changeSoundAlerts = useCallback(
+    (soundAlerts: SoundAlertSettings) => onUpdate({ soundAlerts }),
+    [onUpdate],
+  );
   const setRecording = useCallback((enableLog: boolean) => void update({ log: { enableLog } }), [update]);
 
   const Menu = MENUS[view];
@@ -326,8 +333,17 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
   const dunes = view !== "dashboard" && view !== "map";
 
   return (
-    <MotionConfig reducedMotion="user">
-      <TooltipProvider delayDuration={250}>
+    <SoundAlertProvider
+      connection={connection}
+      logs={logs}
+      chat={data?.chat ?? []}
+      gold={data?.vitals?.gold ?? null}
+      characterName={characterName}
+      settings={account.soundAlerts ?? defaultSoundAlertSettings()}
+      onChange={changeSoundAlerts}
+    >
+      <MotionConfig reducedMotion="user">
+        <TooltipProvider delayDuration={250}>
         <div
           data-dunes={dunes || undefined}
           className="relative isolate flex h-full min-h-0 md:gap-3 md:p-3 lg:gap-4 lg:p-4"
@@ -399,6 +415,7 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
                     />
                   )}
                   {view === "actions" && <ActionsView game={game} />}
+                  {view === "sounds" && <SoundAlertsView />}
                   {Menu && (
                     <MenuFrame
                       view={view}
@@ -457,9 +474,11 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
           onOpenChange={setStopOpen}
           onConfirm={() => void execute("stop")}
         />
-        <Toaster position="bottom-right" mobileOffset={{ bottom: 88 }} />
-      </TooltipProvider>
-    </MotionConfig>
+          <Toaster position="bottom-right" mobileOffset={{ bottom: 88 }} />
+          <SoundAlertOverlays />
+        </TooltipProvider>
+      </MotionConfig>
+    </SoundAlertProvider>
   );
 }
 

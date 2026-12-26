@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
   Swords,
   Users,
+  Volume2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -31,6 +32,7 @@ export const VIEWS = [
   "items",
   "map",
   "statistics",
+  "sounds",
   "chat",
   "log",
   "plugins",
@@ -60,6 +62,7 @@ export const BOT_MENUS: Page[] = [
   { view: "items", label: "Items", icon: ShoppingBag },
   { view: "map", label: "Map", icon: Map },
   { view: "statistics", label: "Statistics", icon: ChartNoAxesColumn },
+  { view: "sounds", label: "Sound alerts", icon: Volume2 },
   { view: "chat", label: "Chat", icon: MessageSquareText },
   { view: "log", label: "Log", icon: ScrollText },
   { view: "plugins", label: "PyPlugins", icon: Puzzle },
@@ -77,7 +80,7 @@ const PAGES = PAGE_GROUPS.flat();
 export const findPage = (view: View) => PAGES.find((page) => page.view === view)!;
 
 /** The bot keeps these for the whole program. The rest belong to a character. */
-const WITHOUT_CHARACTER: View[] = ["general", "log", "plugins"];
+const WITHOUT_CHARACTER: View[] = ["general", "sounds", "log", "plugins"];
 export const needsCharacter = (view: View) => !WITHOUT_CHARACTER.includes(view);
 
 const SETTINGS: Partial<Record<View, (keyof BotConfig)[]>> = {

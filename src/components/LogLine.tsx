@@ -1,5 +1,6 @@
-import { memo, useState } from "react";
+import { memo, useState, type MouseEvent } from "react";
 
+import { useOptionalSoundAlerts } from "@/hooks/use-sound-alerts";
 import type { LogEntry, LogLevel } from "@/lib/bridge/types";
 import { formatClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -32,9 +33,20 @@ interface LogLineProps {
 export const LogLine = memo(function LogLine({ entry, showLevel, query }: LogLineProps) {
   const { time, level, message } = entry;
   const [isNew] = useState(() => Date.now() - time < NEW_FOR_MS);
+  const sound = useOptionalSoundAlerts();
+  const onContextMenu = sound
+    ? (event: MouseEvent<HTMLLIElement>) => {
+        event.preventDefault();
+        sound.openContextMenu({ message, label: message }, event.clientX, event.clientY);
+      }
+    : undefined;
 
   return (
-    <li className={cn("grid", isNew && "animate-log-line")}>
+    <li
+      className={cn("grid", isNew && "animate-log-line")}
+      onContextMenu={onContextMenu}
+      title={sound ? "Right-click to choose a sound for this event" : undefined}
+    >
       <div className="overflow-hidden">
         <div className="flex gap-3 py-[5px] text-[13px] leading-snug">
           <time

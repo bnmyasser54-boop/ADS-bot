@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { GAME_VIEW, MAP_RATE, type HubSettings } from "@/hooks/use-settings";
+import { defaultSoundAlertSettings, normaliseSoundAlertSettings } from "@/lib/sound-alerts";
 
 /**
  * One bot account. The bridge settings are the account's own: the hub hands
@@ -95,6 +96,7 @@ export function freshAccount(accounts: Account[], name?: string): Account {
     nativeGameView: true,
     gameViewWidth: GAME_VIEW.defaultWidth,
     gameViewHeight: GAME_VIEW.defaultHeight,
+    soundAlerts: defaultSoundAlertSettings(),
     botPath: "",
     botArgs: "",
   };
@@ -131,6 +133,7 @@ function normalise(value: unknown): Account | null {
     nativeGameView: flag(stored.nativeGameView, base.nativeGameView),
     gameViewWidth: dimension(stored.gameViewWidth, base.gameViewWidth),
     gameViewHeight: dimension(stored.gameViewHeight, base.gameViewHeight),
+    soundAlerts: normaliseSoundAlertSettings(stored.soundAlerts),
     botPath: text(stored.botPath),
     botArgs: text(stored.botArgs),
   };

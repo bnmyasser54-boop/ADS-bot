@@ -1,4 +1,5 @@
 import type { BridgeOptions } from "@/lib/bridge";
+import type { SoundAlertSettings } from "@/lib/sound-alerts";
 
 /** Limits for `mapRate`. The bot itself moves everyone about sixty times a second. */
 export const MAP_RATE = { min: 1, max: 30, normal: 10 };
@@ -27,6 +28,8 @@ export interface HubSettings extends BridgeOptions {
   gameViewWidth: number;
   /** Embedded frame height in Hub CSS pixels. This is view fit, not a game resolution API. */
   gameViewHeight: number;
+  /** Hub-side sound events, stored separately from the bot's own alarms. */
+  soundAlerts: SoundAlertSettings;
 }
 
 export type UpdateSettings = (change: Partial<HubSettings>) => void;

@@ -17,6 +17,7 @@ import {
   ToggleRow,
 } from "@/components/fields";
 import { Meter } from "@/components/Meter";
+import { SoundEventTarget } from "@/components/SoundAlerts";
 import { Segmented } from "@/components/Segmented";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -122,8 +123,24 @@ function CharacterStrip() {
       <dl className="flex flex-wrap gap-x-8 gap-y-1.5">
         {numbers.map(([label, value]) => (
           <div key={label} className="flex gap-2">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="font-medium tabular-nums">{formatNumber(value)}</dd>
+            <dt className="text-muted-foreground">
+              {label === "Gold" ? (
+                <SoundEventTarget event="Gold" label="Gold" source="gold">
+                  {label}
+                </SoundEventTarget>
+              ) : (
+                label
+              )}
+            </dt>
+            <dd className="font-medium tabular-nums">
+              {label === "Gold" ? (
+                <SoundEventTarget event="Gold" label="Gold" source="gold">
+                  {formatNumber(value)}
+                </SoundEventTarget>
+              ) : (
+                formatNumber(value)
+              )}
+            </dd>
           </div>
         ))}
       </dl>

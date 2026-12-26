@@ -6,12 +6,14 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type MouseEvent,
 } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useBot, useBotData } from "@/hooks/use-bot";
+import { useOptionalSoundAlerts } from "@/hooks/use-sound-alerts";
 import { CHAT_CHANNELS, type ChatChannel } from "@/lib/bridge/data";
 import { formatClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -110,6 +112,7 @@ function Messages({
   self: string | null;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
+  const sound = useOptionalSoundAlerts();
   /** Follow new messages unless someone scrolled up to read. */
   const following = useRef(true);
 
@@ -137,8 +140,29 @@ function Messages({
       }}
       className="min-h-0 flex-1 overflow-y-auto px-4 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset lg:px-5"
     >
-      {messages.map(({ id, time, sender, text, to }) => (
-        <li key={id} className="flex gap-3 py-1 leading-snug">
+      {messages.map(({ id, time, sender, text, to, channel }) => (
+        <li
+          key={id}
+          className="flex gap-3 py-1 leading-snug"
+          title={sound ? "Right-click to choose a sound for this message" : undefined}
+          onContextMenu={
+            sound
+              ? (event: MouseEvent<HTMLLIElement>) => {
+                  event.preventDefault();
+                  sound.openContextMenu(
+                    {
+                      message: text,
+                      label: sender ? `${sender}: ${text}` : text,
+                      source: "chat",
+                      channel,
+                    },
+                    event.clientX,
+                    event.clientY,
+                  );
+                }
+              : undefined
+          }
+        >
           <time
             dateTime={new Date(time).toISOString()}
             className="shrink-0 pt-px text-[13px] text-muted-foreground tabular-nums"

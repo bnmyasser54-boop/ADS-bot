@@ -1,6 +1,7 @@
 import { memo } from "react";
 
 import { ConfirmButton, EmptyNote, Panel, Stack } from "@/components/fields";
+import { SoundEventTarget } from "@/components/SoundAlerts";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useBot, useBotData } from "@/hooks/use-bot";
 import {
@@ -111,9 +112,15 @@ function Results() {
           <tbody className="divide-y">
             {pairs.map(({ label, total, rate, format }) => (
               <tr key={label} className="h-14">
-                <th scope="row" className="font-normal">
-                  {label}
-                </th>
+              <th scope="row" className="font-normal">
+                {label === "Gold" ? (
+                  <SoundEventTarget event="Gold" label="Gold" source="gold">
+                    {label}
+                  </SoundEventTarget>
+                ) : (
+                  label
+                )}
+              </th>
                 <td className="text-right text-lg font-medium tabular-nums">
                   {shown[total] ? format(values[total]) : ""}
                 </td>
