@@ -204,6 +204,38 @@ export function useGameWindow({
       });
     };
 
+    const measureKey = () => {
+      const bounds = rect();
+      const viewportBounds = viewportRect();
+      if (!bounds || !viewportBounds) return "";
+      return [
+        bounds.x,
+        bounds.y,
+        bounds.width,
+        bounds.height,
+        viewportBounds.x,
+        viewportBounds.y,
+        viewportBounds.width,
+        viewportBounds.height,
+      ].join(",");
+    };
+
+    // The frame can move without resizing (the page's entrance settling, a note
+    // in the header, the sidebar). Watching the measured rectangles every frame
+    // puts the game on its frame the first time, instead of only after a trip to
+    // another page and back.
+    let watchFrame: number | null = null;
+    let measured = measureKey();
+    const watch = () => {
+      if (disposed) return;
+      watchFrame = requestAnimationFrame(watch);
+      const key = measureKey();
+      if (key === measured) return;
+      measured = key;
+      schedule();
+    };
+    watchFrame = requestAnimationFrame(watch);
+
     void embed();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
     observer?.observe(element);
@@ -233,6 +265,7 @@ export function useGameWindow({
       embeddedHere = false;
       observer?.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
+      if (watchFrame !== null) cancelAnimationFrame(watchFrame);
       window.removeEventListener("resize", schedule);
       document.removeEventListener("scroll", schedule, true);
       viewportElement.removeEventListener("scroll", schedule);

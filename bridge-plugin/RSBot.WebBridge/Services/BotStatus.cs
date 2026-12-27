@@ -46,6 +46,7 @@ internal static class BotStatus
                     Map = surroundings.Map(player),
                 },
             Entities = player == null ? Array.Empty<object>() : surroundings.Entities(player),
+            Drops = player == null ? Array.Empty<object>() : surroundings.Drops(player),
             TrainingArea = area == null
                 ? null
                 : new

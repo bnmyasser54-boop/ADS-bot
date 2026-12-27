@@ -12,9 +12,12 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 
 import type { ChatMessage, ServerQueue, Vitals } from "@/lib/bridge/data";
-import type { ConnectionState, LogEntry } from "@/lib/bridge/types";
+import type { ConnectionState, GroundDrop, LogEntry } from "@/lib/bridge/types";
 import {
+  applySoundPagePreset,
+  builtinSoundBlob,
   deleteSoundAudio,
+  hasSound,
   goldAmountFromMessage,
   isGoldSoundRule,
   loadSoundAudio,
@@ -58,6 +61,8 @@ interface SoundAlertContextValue {
   saveRule: (rule: SoundAlertRule) => void;
   patchRule: (id: string, patch: Partial<SoundAlertRule>) => void;
   removeRule: (id: string) => void;
+  /** One press of a page preset: which events are on and which are off. */
+  applyPreset: (id: string) => void;
   playTest: (rule: SoundAlertRule) => Promise<boolean>;
   openEditor: (request: SoundEditorRequest) => void;
   closeEditor: () => void;
@@ -85,6 +90,10 @@ interface SoundAlertProviderProps {
   vitals: Vitals | null;
   queue: ServerQueue | null;
   characterName: string | null;
+  /** Things lying on the ground right now, and ones that appeared a moment ago. */
+  drops: GroundDrop[];
+  /** The bot's running totals, such as deaths and kills. */
+  statistics: Record<string, number> | null;
   settings: SoundAlertSettings;
   onChange: (settings: SoundAlertSettings) => void;
   children: ReactNode;
@@ -105,7 +114,7 @@ const SILENT_WAV =
   "data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==";
 
 function isPlayableSoundRule(rule: SoundAlertRule): boolean {
-  return rule.enabled && Boolean(rule.audioId || rule.audioData);
+  return rule.enabled && hasSound(rule);
 }
 
 function errorMessage(cause: unknown): string {
@@ -137,6 +146,8 @@ export function SoundAlertProvider({
   vitals,
   queue,
   characterName,
+  drops,
+  statistics,
   settings,
   onChange,
   children,
@@ -166,10 +177,15 @@ export function SoundAlertProvider({
     gold: number;
     hp: number;
     maxHp: number;
+    mp: number;
+    maxMp: number;
   } | null>(null);
   const recentGoldSignals = useRef<GoldSignal[]>([]);
   const queuePrimed = useRef(false);
   const queueActive = useRef(false);
+  const knownDrops = useRef(new Set<number>());
+  const dropsPrimed = useRef(false);
+  const previousDeaths = useRef<{ character: string; deaths: number } | null>(null);
   const previousConnection = useRef(connection);
   const playbackWarningShown = useRef(false);
   const audioUnlock = useRef<HTMLAudioElement | null>(null);
@@ -211,6 +227,13 @@ export function SoundAlertProvider({
     [updateSettings],
   );
 
+  const applyPreset = useCallback(
+    (id: string) => {
+      updateSettings(applySoundPagePreset(settingsRef.current, id));
+    },
+    [updateSettings],
+  );
+
   const removeRule = useCallback(
     (id: string) => {
       const current = settingsRef.current;
@@ -239,7 +262,18 @@ export function SoundAlertProvider({
       if (url.startsWith("blob:")) dataAudioUrls.current.set(key, url);
       return url;
     }
-    return rule.audioId ? audioUrls.current.get(rule.audioId) : undefined;
+    if (rule.audioId) return audioUrls.current.get(rule.audioId);
+    if (rule.builtin) {
+      const key = `builtin:${rule.builtin}`;
+      const cached = dataAudioUrls.current.get(key);
+      if (cached) return cached;
+      const blob = builtinSoundBlob(rule.builtin);
+      if (!blob) return undefined;
+      const url = URL.createObjectURL(blob);
+      dataAudioUrls.current.set(key, url);
+      return url;
+    }
+    return undefined;
   }, []);
 
   const unlockAudio = useCallback(() => {
@@ -318,8 +352,8 @@ export function SoundAlertProvider({
   const playRule = useCallback(
     async (rule: SoundAlertRule, test = false): Promise<boolean> => {
       if (!test && !rule.enabled) return false;
-      if (!rule.audioId && !rule.audioData) {
-        if (test) toast.error("Choose a local sound first");
+      if (!hasSound(rule)) {
+        if (test) toast.error("Choose a sound first");
         return false;
       }
       if (test && rule.volume <= 0) {
@@ -408,7 +442,7 @@ export function SoundAlertProvider({
 
   const triggerRule = useCallback(
     (rule: SoundAlertRule) => {
-      if (!rule.enabled || (!rule.audioId && !rule.audioData)) return;
+      if (!rule.enabled || !hasSound(rule)) return;
       const now = Date.now();
       const previous = lastPlayed.current.get(rule.id) ?? 0;
       if (now - previous < rule.cooldown * 1000) return;
@@ -499,7 +533,9 @@ export function SoundAlertProvider({
       logsPrimed.current = false;
       chatPrimed.current = false;
       queuePrimed.current = false;
+      dropsPrimed.current = false;
       previousVitals.current = null;
+      previousDeaths.current = null;
     }
   }, [connection]);
 
@@ -591,6 +627,8 @@ export function SoundAlertProvider({
       gold: vitals.gold,
       hp: vitals.hp,
       maxHp: vitals.maxHp,
+      mp: vitals.mp,
+      maxMp: vitals.maxMp,
     };
     const previous = previousVitals.current;
     previousVitals.current = currentVitals;
@@ -610,7 +648,55 @@ export function SoundAlertProvider({
         if (rule.preset === "lowHp" || rule.source === "hp") triggerRule(rule);
       });
     }
+
+    const previousMpRatio = previous.maxMp > 0 ? previous.mp / previous.maxMp : 1;
+    const currentMpRatio = vitals.maxMp > 0 ? vitals.mp / vitals.maxMp : 1;
+    if (previousMpRatio >= LOW_HP_RATIO && currentMpRatio < LOW_HP_RATIO) {
+      settingsRef.current.rules.forEach((rule) => {
+        if (rule.preset === "lowMp" || rule.source === "mp") triggerRule(rule);
+      });
+    }
   }, [characterName, connection, markGoldSignal, triggerRule, vitals]);
+
+  // A drop is a thing that just appeared on the ground. The plugin remembers
+  // each one for a few seconds, so a drop the bot already picked up still counts.
+  useEffect(() => {
+    if (connection !== "connected") {
+      drops.forEach((drop) => knownDrops.current.add(drop.id));
+      return;
+    }
+    if (!dropsPrimed.current) {
+      drops.forEach((drop) => knownDrops.current.add(drop.id));
+      dropsPrimed.current = true;
+      return;
+    }
+    for (const drop of drops) {
+      if (knownDrops.current.has(drop.id)) continue;
+      knownDrops.current.add(drop.id);
+      settingsRef.current.rules.forEach((rule) => {
+        if (drop.gold && rule.preset === "goldDropped") triggerRule(rule);
+        if (!drop.gold && rule.preset === "itemDropped") triggerRule(rule);
+      });
+    }
+  }, [connection, drops, triggerRule]);
+
+  // The bot counts deaths for the character. A new count is a new death.
+  useEffect(() => {
+    if (connection !== "connected" || !characterName || !statistics) {
+      if (connection !== "connected") previousDeaths.current = null;
+      return;
+    }
+    const deaths = Number(statistics.deaths ?? 0);
+    if (!Number.isFinite(deaths)) return;
+    const previous = previousDeaths.current;
+    previousDeaths.current = { character: characterName, deaths };
+    if (!previous || previous.character !== characterName) return;
+    if (deaths > previous.deaths) {
+      settingsRef.current.rules.forEach((rule) => {
+        if (rule.preset === "died" || rule.source === "deaths") triggerRule(rule);
+      });
+    }
+  }, [characterName, connection, statistics, triggerRule]);
 
   // Queue sounds are for the transition into a queue, not every poll while
   // the queue remains active.
@@ -669,6 +755,7 @@ export function SoundAlertProvider({
       saveRule,
       patchRule,
       removeRule,
+      applyPreset,
       playTest: (rule) => playRule(rule, true),
       openEditor,
       closeEditor,
@@ -682,6 +769,7 @@ export function SoundAlertProvider({
       saveRule,
       patchRule,
       removeRule,
+      applyPreset,
       playRule,
       openEditor,
       closeEditor,

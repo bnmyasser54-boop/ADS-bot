@@ -87,6 +87,19 @@ export function formatStatus(raw: unknown): HubStatus {
       : null,
     trainingArea: area ? { x: num(area.x), y: num(area.y), radius: num(area.radius) } : null,
     entities: list(source.entities),
+    drops: list(source.drops).map((drop) => {
+      const row = isRecord(drop) ? drop : {};
+      const at = isRecord(row.position) ? row.position : {};
+      return {
+        id: num(row.id),
+        name: text(row.name),
+        gold: row.gold === true,
+        amount: num(row.amount),
+        rarity: text(row.rarity),
+        position: { x: num(at.x), y: num(at.y) },
+        at: num(row.at, Date.now()),
+      };
+    }),
   };
 }
 

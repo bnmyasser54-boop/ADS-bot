@@ -1,22 +1,59 @@
 /** Ready-made Hub sound events. Patterns stay internal; the UI only shows presets. */
 export const SOUND_PRESET_IDS = [
+  "goldDropped",
   "goldDrop",
+  "itemDropped",
   "itemDrop",
+  "partyPickup",
   "uniqueAppeared",
   "uniqueKilled",
   "lowHp",
+  "lowMp",
+  "died",
+  "levelUp",
+  "buffExpired",
+  "playerLeft",
+  "botStopped",
   "queue",
   "disconnect",
 ] as const;
 
 export type SoundPresetId = (typeof SOUND_PRESET_IDS)[number];
 export type SoundRulePreset = SoundPresetId | "custom";
-export type SoundSource = "log" | "gold" | "chat" | "items" | "hp" | "queue" | "connection";
+export type SoundSource =
+  | "log"
+  | "gold"
+  | "chat"
+  | "items"
+  | "hp"
+  | "mp"
+  | "deaths"
+  | "drops"
+  | "queue"
+  | "connection";
+
+/** The tones the Hub makes itself, so every event has a sound without a file. */
+export const BUILTIN_SOUNDS = [
+  { id: "chime", name: "Chime", description: "Two rising notes" },
+  { id: "ping", name: "Ping", description: "One short high note" },
+  { id: "coin", name: "Coin", description: "Two bright notes" },
+  { id: "bell", name: "Bell", description: "A ringing bell" },
+  { id: "alert", name: "Alert", description: "Three quick beeps" },
+  { id: "alarm", name: "Alarm", description: "A rising and falling siren" },
+  { id: "thud", name: "Thud", description: "A low thump" },
+  { id: "success", name: "Success", description: "A rising arpeggio" },
+] as const;
+
+export type BuiltinSoundId = (typeof BUILTIN_SOUNDS)[number]["id"];
+
+export const SOUND_GROUPS = ["Loot", "Combat", "Character", "Connection"] as const;
+export type SoundGroup = (typeof SOUND_GROUPS)[number];
 
 export interface SoundPresetDefinition {
   id: SoundPresetId;
   name: string;
   description: string;
+  group: SoundGroup;
   /** The primary feed for this preset, also used by older saved rules. */
   source: SoundSource;
   channel?: string;
@@ -25,68 +62,227 @@ export interface SoundPresetDefinition {
   /** Internal chat matching, normally restricted by `channel`. */
   chatPatterns?: readonly string[];
   defaultCooldown?: number;
+  /** The built-in tone a new row starts with. */
+  defaultSound: BuiltinSoundId;
 }
 
 export const SOUND_PRESETS: readonly SoundPresetDefinition[] = [
   {
+    id: "goldDropped",
+    name: "Gold on the ground",
+    description: "Plays the moment gold drops from a monster, before it is picked up.",
+    group: "Loot",
+    source: "drops",
+    defaultCooldown: 1,
+    defaultSound: "coin",
+  },
+  {
     id: "goldDrop",
-    name: "Gold drop",
+    name: "Gold picked up",
     description: "Plays when gold is picked up.",
+    group: "Loot",
     source: "gold",
     // OasisBot writes this line when the floor-to-inventory packet contains gold.
     logPatterns: ["Picked up [*] gold", "Gold dropped: *"],
     defaultCooldown: 1.8,
+    defaultSound: "coin",
+  },
+  {
+    id: "itemDropped",
+    name: "Item on the ground",
+    description: "Plays the moment an item drops from a monster, before it is picked up.",
+    group: "Loot",
+    source: "drops",
+    defaultCooldown: 1,
+    defaultSound: "ping",
   },
   {
     id: "itemDrop",
-    name: "Item pickup",
+    name: "Item picked up",
     description: "Plays when an item is picked up.",
+    group: "Loot",
     source: "log",
     logPatterns: ["Picked up item [*]"],
     defaultCooldown: 1,
+    defaultSound: "ping",
+  },
+  {
+    id: "partyPickup",
+    name: "Party member picked up",
+    description: "Plays when another party member picks an item up.",
+    group: "Loot",
+    source: "log",
+    logPatterns: ["Item [*] is picked up by [*]"],
+    defaultCooldown: 2,
+    defaultSound: "chime",
   },
   {
     id: "uniqueAppeared",
     name: "Unique appeared",
     description: "Plays when a unique appears.",
+    group: "Combat",
     source: "chat",
     channel: "unique",
     chatPatterns: ["* has appeared"],
     defaultCooldown: 2,
+    defaultSound: "alarm",
   },
   {
     id: "uniqueKilled",
     name: "Unique defeated",
     description: "Plays when a unique is killed or disappears.",
+    group: "Combat",
     source: "chat",
     channel: "unique",
     chatPatterns: ["* has killed *", "* has disappeared"],
     defaultCooldown: 2,
+    defaultSound: "success",
   },
   {
     id: "lowHp",
     name: "Low HP",
     description: "Plays when HP crosses below 30%.",
+    group: "Combat",
     source: "hp",
     defaultCooldown: 5,
+    defaultSound: "alarm",
+  },
+  {
+    id: "lowMp",
+    name: "Low MP",
+    description: "Plays when MP crosses below 30%.",
+    group: "Combat",
+    source: "mp",
+    defaultCooldown: 5,
+    defaultSound: "thud",
+  },
+  {
+    id: "died",
+    name: "Character died",
+    description: "Plays when the bot counts a new death.",
+    group: "Character",
+    source: "deaths",
+    defaultCooldown: 5,
+    defaultSound: "thud",
+  },
+  {
+    id: "levelUp",
+    name: "Level up",
+    description: "Plays when the character gains a level.",
+    group: "Character",
+    source: "log",
+    logPatterns: ["Congratulations, your level has increased to lv.*"],
+    defaultCooldown: 3,
+    defaultSound: "success",
+  },
+  {
+    id: "buffExpired",
+    name: "Buff expired",
+    description: "Plays when one of the character's buffs runs out.",
+    group: "Character",
+    source: "log",
+    logPatterns: ["The buff [*] expired"],
+    defaultCooldown: 3,
+    defaultSound: "bell",
+  },
+  {
+    id: "playerLeft",
+    name: "Left the game",
+    description: "Plays when the character is logged out or disconnected by the server.",
+    group: "Character",
+    source: "log",
+    logPatterns: ["The player has left the game!"],
+    defaultCooldown: 5,
+    defaultSound: "alarm",
+  },
+  {
+    id: "botStopped",
+    name: "Bot stopped",
+    description: "Plays when OasisBot's bot stops running.",
+    group: "Connection",
+    source: "log",
+    logPatterns: ["Bot stopped"],
+    defaultCooldown: 5,
+    defaultSound: "thud",
   },
   {
     id: "queue",
     name: "Server queue",
     description: "Plays when the server queue starts.",
+    group: "Connection",
     source: "queue",
     defaultCooldown: 5,
+    defaultSound: "chime",
   },
   {
     id: "disconnect",
     name: "Disconnected",
     description: "Plays when the Hub loses the bot connection.",
+    group: "Connection",
     source: "connection",
     defaultCooldown: 5,
+    defaultSound: "alarm",
   },
 ];
 
-export const DEFAULT_SOUND_PRESETS = ["goldDrop", "itemDrop", "uniqueAppeared", "uniqueKilled"] as const;
+export const DEFAULT_SOUND_PRESETS = [
+  "goldDropped",
+  "goldDrop",
+  "itemDropped",
+  "itemDrop",
+  "uniqueAppeared",
+  "uniqueKilled",
+  "lowHp",
+] as const;
+
+/** One press sets a whole page up: what is on, what is off. */
+export interface SoundPagePreset {
+  id: string;
+  name: string;
+  description: string;
+  /** The events it turns on. "all" turns every event on. */
+  presets: readonly SoundPresetId[] | "all";
+  /** Whether the events it doesn't list are turned off. */
+  solo: boolean;
+}
+
+export const SOUND_PAGE_PRESETS: readonly SoundPagePreset[] = [
+  {
+    id: "loot",
+    name: "Loot",
+    description: "Gold and items: on the ground and picked up.",
+    presets: ["goldDropped", "itemDropped", "goldDrop", "itemDrop"],
+    solo: true,
+  },
+  {
+    id: "combat",
+    name: "Combat",
+    description: "Uniques, low HP and low MP.",
+    presets: ["uniqueAppeared", "uniqueKilled", "lowHp", "lowMp"],
+    solo: true,
+  },
+  {
+    id: "character",
+    name: "Character",
+    description: "Deaths, levels and buffs.",
+    presets: ["died", "levelUp", "buffExpired", "playerLeft"],
+    solo: true,
+  },
+  {
+    id: "everything",
+    name: "Everything",
+    description: "Every event on, each with its own sound.",
+    presets: "all",
+    solo: false,
+  },
+  {
+    id: "quiet",
+    name: "Quiet",
+    description: "Every event off.",
+    presets: [],
+    solo: true,
+  },
+];
 
 export interface SoundAlertRule {
   id: string;
@@ -106,6 +302,8 @@ export interface SoundAlertRule {
   /** Key of the locally stored audio file. */
   audioId: string | null;
   audioName: string;
+  /** A built-in tone, used when no local file is chosen. */
+  builtin?: BuiltinSoundId | null;
   /** Used only when IndexedDB is unavailable in the current WebView. */
   audioData?: string;
 }
@@ -127,6 +325,24 @@ export function getSoundPreset(id: SoundRulePreset | undefined): SoundPresetDefi
   return id && id !== "custom" ? SOUND_PRESETS.find((preset) => preset.id === id) : undefined;
 }
 
+export function isBuiltinSound(id: unknown): id is BuiltinSoundId {
+  return typeof id === "string" && BUILTIN_SOUNDS.some((sound) => sound.id === id);
+}
+
+export function builtinSoundName(id: BuiltinSoundId | null | undefined): string {
+  return BUILTIN_SOUNDS.find((sound) => sound.id === id)?.name ?? "";
+}
+
+/** What a row shows under its name: the chosen file, the built-in tone, or nothing. */
+export function soundLabel(rule: SoundAlertRule): string {
+  if (rule.audioId || rule.audioData) return rule.audioName || "Local sound";
+  return rule.builtin ? `${builtinSoundName(rule.builtin)} (built in)` : "";
+}
+
+export function hasSound(rule: SoundAlertRule): boolean {
+  return Boolean(rule.audioId || rule.audioData || rule.builtin);
+}
+
 function firstPattern(preset: SoundPresetDefinition): string {
   return preset.logPatterns?.[0] ?? preset.chatPatterns?.[0] ?? "";
 }
@@ -144,6 +360,7 @@ export function createPresetRule(id: SoundPresetId): SoundAlertRule {
     volume: 100,
     audioId: null,
     audioName: "",
+    builtin: preset.defaultSound,
   };
   if (preset.channel) rule.channel = preset.channel;
   return rule;
@@ -153,13 +370,43 @@ export function defaultSoundAlertSettings(): SoundAlertSettings {
   return { rules: DEFAULT_SOUND_PRESETS.map(createPresetRule) };
 }
 
+/** Turns the events of one page preset on and the others off, adding missing rows. */
+export function applySoundPagePreset(settings: SoundAlertSettings, id: string): SoundAlertSettings {
+  const preset = SOUND_PAGE_PRESETS.find((candidate) => candidate.id === id);
+  if (!preset) return settings;
+  const wanted = preset.presets === "all" ? SOUND_PRESET_IDS : preset.presets;
+  const rules = [...settings.rules];
+  for (const wantedId of wanted) {
+    if (!rules.some((rule) => rule.preset === wantedId)) rules.push(createPresetRule(wantedId));
+  }
+  return {
+    rules: rules.map((rule) => {
+      if (rule.preset === "custom") return rule;
+      const on = wanted.includes(rule.preset as SoundPresetId);
+      if (on) return { ...rule, enabled: true };
+      return preset.solo ? { ...rule, enabled: false } : rule;
+    }),
+  };
+}
+
 function numberInRange(value: unknown, fallback: number, min: number, max: number): number {
   return typeof value === "number" && Number.isFinite(value)
     ? Math.min(max, Math.max(min, value))
     : fallback;
 }
 
-const SOURCES: readonly SoundSource[] = ["log", "gold", "chat", "items", "hp", "queue", "connection"];
+const SOURCES: readonly SoundSource[] = [
+  "log",
+  "gold",
+  "chat",
+  "items",
+  "hp",
+  "mp",
+  "deaths",
+  "drops",
+  "queue",
+  "connection",
+];
 
 function isSource(value: unknown): value is SoundSource {
   return typeof value === "string" && SOURCES.includes(value as SoundSource);
@@ -178,6 +425,8 @@ export function inferSoundPreset(
   if (source === "gold") return "goldDrop";
   if (source === "items") return "itemDrop";
   if (source === "hp") return "lowHp";
+  if (source === "mp") return "lowMp";
+  if (source === "deaths") return "died";
   if (source === "queue") return "queue";
   if (source === "connection") return "disconnect";
 
@@ -189,6 +438,10 @@ export function inferSoundPreset(
   if (source === "log") {
     if (/picked up\s*\[.*\]\s*gold|gold dropped/i.test(message)) return "goldDrop";
     if (/picked up item/i.test(message)) return "itemDrop";
+    if (/level has increased/i.test(message)) return "levelUp";
+    if (/buff \[.*\] expired/i.test(message)) return "buffExpired";
+    if (/has left the game/i.test(message)) return "playerLeft";
+    if (/^bot stopped/i.test(message)) return "botStopped";
   }
   return "custom";
 }
@@ -216,16 +469,25 @@ function normaliseRule(candidate: unknown, index: number): SoundAlertRule {
     volume: numberInRange(rule.volume, 100, 0, 100),
     audioId,
     audioName: typeof rule.audioName === "string" ? rule.audioName : "",
+    builtin: null,
   };
   const normalisedChannel = definition?.channel ?? channel;
   if (normalisedChannel) normalised.channel = normalisedChannel;
   if (audioData) normalised.audioData = audioData;
+
+  // A row with its own file keeps it; anything else gets the event's built-in tone,
+  // so every event that is switched on has a sound.
+  if (audioId || audioData) normalised.builtin = null;
+  else if (isBuiltinSound(rule.builtin)) normalised.builtin = rule.builtin;
+  else if (definition) normalised.builtin = definition.defaultSound;
+  else normalised.builtin = null;
+
   return normalised;
 }
 
 /**
  * Migrate the first sound-page version without asking the user to understand
- * patterns. The four useful defaults are present even for older accounts.
+ * patterns. The useful defaults are present even for older accounts.
  * Legacy master controls are folded into the individual rules once.
  */
 export function normaliseSoundAlertSettings(value: unknown): SoundAlertSettings {
@@ -301,6 +563,119 @@ export function goldAmountFromMessage(message: string): number | null {
   if (!match) return null;
   const amount = Number(match[1].replace(/,/g, ""));
   return Number.isFinite(amount) ? amount : null;
+}
+
+/* --------------------------------------------------------- built-in tones */
+
+const SAMPLE_RATE = 22_050;
+
+interface Note {
+  /** Seconds from the start of the sound. */
+  at: number;
+  length: number;
+  frequency: number;
+  volume?: number;
+  wave?: "sine" | "square" | "triangle";
+}
+
+const BUILTIN_NOTES: Record<BuiltinSoundId, Note[]> = {
+  chime: [
+    { at: 0, length: 0.2, frequency: 880 },
+    { at: 0.16, length: 0.32, frequency: 1318.5 },
+  ],
+  ping: [{ at: 0, length: 0.24, frequency: 1568 }],
+  coin: [
+    { at: 0, length: 0.09, frequency: 1975.5 },
+    { at: 0.08, length: 0.24, frequency: 2637 },
+  ],
+  bell: [
+    { at: 0, length: 0.7, frequency: 880 },
+    { at: 0, length: 0.7, frequency: 1320, volume: 0.32 },
+    { at: 0, length: 0.7, frequency: 2640, volume: 0.16 },
+  ],
+  alert: [
+    { at: 0, length: 0.1, frequency: 1200, wave: "square" },
+    { at: 0.16, length: 0.1, frequency: 1200, wave: "square" },
+    { at: 0.32, length: 0.1, frequency: 1200, wave: "square" },
+  ],
+  alarm: [
+    { at: 0, length: 0.24, frequency: 660 },
+    { at: 0.2, length: 0.24, frequency: 880 },
+    { at: 0.4, length: 0.24, frequency: 660 },
+    { at: 0.6, length: 0.24, frequency: 880 },
+  ],
+  thud: [{ at: 0, length: 0.3, frequency: 110 }],
+  success: [
+    { at: 0, length: 0.14, frequency: 523.25 },
+    { at: 0.12, length: 0.14, frequency: 659.25 },
+    { at: 0.24, length: 0.34, frequency: 783.99 },
+  ],
+};
+
+function wavBlob(samples: Float32Array): Blob {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const write = (offset: number, text: string) => {
+    for (let index = 0; index < text.length; index += 1) view.setUint8(offset + index, text.charCodeAt(index));
+  };
+  write(0, "RIFF");
+  view.setUint32(4, 36 + samples.length * 2, true);
+  write(8, "WAVE");
+  write(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, SAMPLE_RATE, true);
+  view.setUint32(28, SAMPLE_RATE * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  write(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  let offset = 44;
+  for (let index = 0; index < samples.length; index += 1) {
+    const value = Math.max(-1, Math.min(1, samples[index]));
+    view.setInt16(offset, value < 0 ? value * 0x8000 : value * 0x7fff, true);
+    offset += 2;
+  }
+  return new Blob([view], { type: "audio/wav" });
+}
+
+function synth(notes: Note[]): Blob {
+  const total = Math.max(...notes.map((note) => note.at + note.length));
+  const samples = new Float32Array(Math.ceil(total * SAMPLE_RATE));
+  for (const note of notes) {
+    const start = Math.floor(note.at * SAMPLE_RATE);
+    const count = Math.floor(note.length * SAMPLE_RATE);
+    const volume = note.volume ?? 0.5;
+    const wave = note.wave ?? "sine";
+    for (let index = 0; index < count && start + index < samples.length; index += 1) {
+      const progress = index / count;
+      const attack = Math.min(1, progress * 14);
+      const decay = Math.min(1, (1 - progress) * 4);
+      const phase = (2 * Math.PI * note.frequency * index) / SAMPLE_RATE;
+      const value =
+        wave === "square"
+          ? Math.sign(Math.sin(phase)) * 0.55
+          : wave === "triangle"
+            ? (2 / Math.PI) * Math.asin(Math.sin(phase))
+            : Math.sin(phase);
+      samples[start + index] += value * attack * decay * volume;
+    }
+  }
+  return wavBlob(samples);
+}
+
+const builtinCache = new Map<BuiltinSoundId, Blob>();
+
+/** The bytes of a built-in tone, made once and kept for the session. */
+export function builtinSoundBlob(id: string): Blob | null {
+  if (!isBuiltinSound(id)) return null;
+  let blob = builtinCache.get(id);
+  if (!blob) {
+    blob = synth(BUILTIN_NOTES[id]);
+    builtinCache.set(id, blob);
+  }
+  return blob;
 }
 
 const DATABASE_NAME = "oasisbot-hub-sound-alerts";

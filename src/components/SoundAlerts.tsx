@@ -26,9 +26,11 @@ import {
   type SoundEditorRequest,
 } from "@/hooks/use-sound-alerts";
 import {
+  BUILTIN_SOUNDS,
   createPresetRule,
   DEFAULT_SOUND_PRESETS,
   getSoundPreset,
+  hasSound,
   inferSoundPreset,
   isGoldSoundRule,
   makeSoundId,
@@ -38,48 +40,95 @@ import {
   ruleMatchesLog,
   saveSoundAudio,
   SOUND_COOLDOWN_MAX,
+  SOUND_GROUPS,
+  SOUND_PAGE_PRESETS,
   SOUND_PRESETS,
+  soundLabel,
   type SoundAlertRule,
 } from "@/lib/sound-alerts";
 import { cn } from "@/lib/utils";
 
 /** A local, Hub-side sound page. It does not depend on the bot being online. */
 export function SoundAlertsView() {
-  const { settings } = useSoundAlerts();
+  const { settings, applyPreset } = useSoundAlerts();
   const [presetPickerOpen, setPresetPickerOpen] = useState(false);
+  const onCount = settings.rules.filter((rule) => rule.enabled && hasSound(rule)).length;
+
+  const groups = [
+    ...SOUND_GROUPS.map((group) => ({
+      group,
+      rules: settings.rules.filter((rule) => getSoundPreset(rule.preset)?.group === group),
+    })),
+    {
+      group: "Custom",
+      rules: settings.rules.filter((rule) => rule.preset === "custom"),
+    },
+  ].filter((section) => section.rules.length > 0);
 
   return (
     <>
       <div className="grid items-start gap-3 lg:gap-4 @min-[46rem]/main:grid-cols-[minmax(0,1fr)_19rem]">
-        <Panel
-          title="Sound events"
-          action={
-            <Button type="button" size="sm" variant="secondary" onClick={() => setPresetPickerOpen(true)}>
-              <Plus />
-              Add preset
-            </Button>
-          }
-          note="Choose a ready-made event. Each row has its own switch and volume."
-        >
-          <ul className="divide-y">
-            {settings.rules.map((rule) => (
-              <SoundRuleRow key={rule.id} rule={rule} />
-            ))}
-          </ul>
-        </Panel>
+        <Stack>
+          <Panel
+            title="Quick presets"
+            note="One press decides which events are on. Every event keeps its own sound and volume."
+          >
+            <div className="flex flex-wrap gap-2">
+              {SOUND_PAGE_PRESETS.map((preset) => (
+                <Button
+                  key={preset.id}
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  title={preset.description}
+                  onClick={() => applyPreset(preset.id)}
+                >
+                  {preset.name}
+                </Button>
+              ))}
+            </div>
+            <p className="mt-3 text-[13px] text-muted-foreground">
+              {onCount} of {settings.rules.length} events are on.
+            </p>
+          </Panel>
+
+          {groups.map(({ group, rules }) => (
+            <Panel
+              key={group}
+              title={group}
+              action={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setPresetPickerOpen(true)}
+                >
+                  <Plus />
+                  Add event
+                </Button>
+              }
+            >
+              <ul className="divide-y">
+                {rules.map((rule) => (
+                  <SoundRuleRow key={rule.id} rule={rule} />
+                ))}
+              </ul>
+            </Panel>
+          ))}
+        </Stack>
 
         <Stack>
-          <Panel title="Choose a sound">
+          <Panel title="How it works">
             <ol className="grid list-decimal gap-2 pl-5 text-[13px] leading-snug text-muted-foreground">
-              <li>Right-click an event in Recent activity, Log, Chat, or Gold.</li>
-              <li>Choose a sound on your computer and a cooldown.</li>
-              <li>Use the row switch and volume bar to control only that event.</li>
+              <li>Turn an event on with its switch. Every event already has a built-in tone.</li>
+              <li>Press the sound button to pick another built-in tone, or a file from your computer.</li>
+              <li>Test plays the sound now. The volume bar and cooldown belong to that event alone.</li>
             </ol>
             <p className="mt-3 text-[13px] leading-snug text-muted-foreground">
-              No patterns to type. If automatic audio is blocked, press Test on an event once.
+              Right-click Gold, a log line or a chat message to give it a sound of its own.
             </p>
             <p className="mt-3 text-[13px] leading-snug text-muted-foreground">
-              These Hub sounds are separate from OasisBot&apos;s existing per-character sounds in General.
+              These Hub sounds are separate from OasisBot&apos;s own per-character sounds in General.
             </p>
           </Panel>
         </Stack>
@@ -95,7 +144,8 @@ function SoundRuleRow({ rule }: { rule: SoundAlertRule }) {
   const volumeId = useId();
   const preset = getSoundPreset(rule.preset);
   const isDefault = DEFAULT_SOUND_PRESETS.includes(rule.preset as (typeof DEFAULT_SOUND_PRESETS)[number]);
-  const hasAudio = Boolean(rule.audioId || rule.audioData);
+  const sound = hasSound(rule);
+  const label = soundLabel(rule);
 
   return (
     <li className="grid gap-3 py-4 first:pt-1 last:pb-1">
@@ -117,7 +167,7 @@ function SoundRuleRow({ rule }: { rule: SoundAlertRule }) {
             type="button"
             variant="ghost"
             size="sm"
-            disabled={!hasAudio}
+            disabled={!sound}
             onClick={() => void playTest(rule)}
             aria-label={`Test ${rule.name}`}
             title="Test this sound"
@@ -171,7 +221,7 @@ function SoundRuleRow({ rule }: { rule: SoundAlertRule }) {
       <p className="pl-10 text-xs text-muted-foreground">
         {rule.cooldown ? `${rule.cooldown} s cooldown` : "No cooldown"}
         <span className="mx-1.5">·</span>
-        {hasAudio ? rule.audioName || "Local sound" : "Choose a local sound with the sound button"}
+        {label || "No sound chosen yet"}
       </p>
     </li>
   );
@@ -185,30 +235,46 @@ function PresetPicker({ open, onClose }: { open: boolean; onClose: () => void })
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-h-[88dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Add a sound preset</DialogTitle>
+          <DialogTitle>Add a sound event</DialogTitle>
           <DialogDescription>
-            Pick an event. You&apos;ll choose its local sound and cooldown next—no codes or patterns.
+            Pick an event. It comes with a built-in tone; you can change the sound, volume and
+            cooldown next.
           </DialogDescription>
         </DialogHeader>
         {available.length ? (
-          <div className="grid gap-2">
-            {available.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => {
-                  onClose();
-                  openEditor({ preset: preset.id });
-                }}
-                className="rounded-lg border px-3.5 py-3 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              >
-                <span className="block text-sm font-medium">{preset.name}</span>
-                <span className="mt-1 block text-[13px] text-muted-foreground">{preset.description}</span>
-              </button>
-            ))}
+          <div className="grid gap-4">
+            {SOUND_GROUPS.map((group) => {
+              const list = available.filter((preset) => preset.group === group);
+              if (!list.length) return null;
+              return (
+                <section key={group} className="grid gap-2">
+                  <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                    {group}
+                  </h3>
+                  {list.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        openEditor({ preset: preset.id });
+                      }}
+                      className="rounded-lg border px-3.5 py-3 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    >
+                      <span className="block text-sm font-medium">{preset.name}</span>
+                      <span className="mt-1 block text-[13px] text-muted-foreground">
+                        {preset.description}
+                      </span>
+                    </button>
+                  ))}
+                </section>
+              );
+            })}
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">All ready-made presets are already on this page.</p>
+          <p className="text-sm text-muted-foreground">
+            All ready-made events are already on this page.
+          </p>
         )}
       </DialogContent>
     </Dialog>
@@ -376,7 +442,7 @@ function SoundContextMenu({
             ? "Edit sound for this event"
             : presetName
               ? `Add ${presetName} sound`
-              : "Choose local sound & cooldown"}
+              : "Choose a sound & cooldown"}
         </button>
       </div>
     </div>,
@@ -393,6 +459,7 @@ function SoundRuleEditor({
   onCancel: () => void;
   onSave: (rule: SoundAlertRule) => void;
 }) {
+  const { playTest } = useSoundAlerts();
   const existing = request.rule;
   const [draft, setDraft] = useState<SoundAlertRule>(() => {
     if (existing) return { ...existing };
@@ -409,16 +476,19 @@ function SoundRuleEditor({
       volume: 100,
       audioId: null,
       audioName: "",
+      builtin: null,
     };
   });
   const [file, setFile] = useState<File | null>(null);
+  const [mode, setMode] = useState<"builtin" | "file">(() =>
+    existing && (existing.audioId || existing.audioData) ? "file" : "builtin",
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nameId = useId();
   const cooldownId = useId();
   const volumeId = useId();
-  const hasAudio = Boolean(file || draft.audioId || draft.audioData);
-  const audioName = file?.name || draft.audioName;
+  const hasAudio = Boolean(file || draft.audioId || draft.audioData || draft.builtin);
   const preset = getSoundPreset(draft.preset);
   const isCustom = draft.preset === "custom";
 
@@ -431,7 +501,7 @@ function SoundRuleEditor({
       return;
     }
     if (draft.enabled && !hasAudio) {
-      setError("Choose a local sound file, or turn the event off until you do.");
+      setError("Choose a sound, or turn the event off until you do.");
       return;
     }
 
@@ -441,7 +511,13 @@ function SoundRuleEditor({
       let audioId = draft.audioId;
       let audioData = draft.audioData;
       let audioName = draft.audioName;
-      if (file) {
+      let builtin = draft.builtin ?? null;
+      if (mode === "builtin") {
+        audioId = null;
+        audioData = undefined;
+        audioName = "";
+        builtin = draft.builtin ?? "chime";
+      } else if (file) {
         audioId = makeSoundId();
         // Keep a session URL as well as the persistent copy. Playback does not
         // have to wait for IndexedDB after the user chooses the file.
@@ -449,6 +525,7 @@ function SoundRuleEditor({
         const stored = await saveSoundAudio(audioId, file);
         audioData = stored.dataUrl;
         audioName = file.name;
+        builtin = null;
       }
       onSave({
         ...draft,
@@ -456,6 +533,7 @@ function SoundRuleEditor({
         audioId,
         audioName,
         audioData,
+        builtin,
       });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -470,7 +548,8 @@ function SoundRuleEditor({
         <DialogHeader>
           <DialogTitle>{existing ? "Edit sound event" : preset ? `Add ${preset.name}` : "Add custom event"}</DialogTitle>
           <DialogDescription>
-            Choose a sound on this computer. The file is copied into the Hub&apos;s local storage.
+            Pick one of the Hub&apos;s tones, or a sound file on this computer. A file is copied into
+            the Hub&apos;s local storage.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4">
@@ -499,41 +578,96 @@ function SoundRuleEditor({
           <div className="grid gap-3 rounded-lg border bg-secondary/40 p-3">
             <div className="flex items-center gap-2">
               <Music2 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              <div className="min-w-0">
-                <p className="text-sm font-medium">Local sound</p>
-                <p className="truncate text-[13px] text-muted-foreground" title={audioName}>
-                  {audioName || "No file chosen"}
-                </p>
+              <p className="text-sm font-medium">Sound</p>
+              <div className="ml-auto flex gap-1 rounded-md bg-secondary p-0.5">
+                {(
+                  [
+                    ["builtin", "Built-in"],
+                    ["file", "My file"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setMode(value)}
+                    className={cn(
+                      "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                      mode === value
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             </div>
-            <input
-              type="file"
-              accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac"
-              aria-label="Choose local sound file"
-              className="w-full cursor-pointer text-xs text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-xs file:font-medium file:text-foreground hover:file:bg-accent"
-              onChange={(event) => {
-                const selected = event.target.files?.[0] ?? null;
-                setFile(selected);
-                setError(null);
-                // Choosing a file is also the natural way to turn on a new,
-                // previously empty preset. An existing disabled rule stays off.
-                if (selected && !draft.enabled && !draft.audioId && !draft.audioData) patch({ enabled: true });
-                event.target.value = "";
-              }}
-            />
-            {file && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="w-fit px-0 text-muted-foreground"
-                onClick={() => {
-                  setFile(null);
-                  if (!draft.audioId && !draft.audioData) patch({ enabled: false });
-                }}
-              >
-                Cancel new file selection
-              </Button>
+
+            {mode === "builtin" ? (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {BUILTIN_SOUNDS.map((sound) => (
+                  <button
+                    key={sound.id}
+                    type="button"
+                    onClick={() => {
+                      patch({ builtin: sound.id, audioId: null, audioData: undefined, audioName: "" });
+                      void playTest({
+                        ...draft,
+                        enabled: true,
+                        audioId: null,
+                        audioData: undefined,
+                        builtin: sound.id,
+                      });
+                    }}
+                    className={cn(
+                      "flex items-center gap-2 rounded-lg border px-3 py-2 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                      draft.builtin === sound.id && "border-primary bg-primary/10",
+                    )}
+                  >
+                    <Play className="size-4 shrink-0" />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium">{sound.name}</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {sound.description}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <>
+                <p className="truncate text-[13px] text-muted-foreground" title={draft.audioName}>
+                  {file?.name || draft.audioName || "No file chosen"}
+                </p>
+                <input
+                  type="file"
+                  accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac"
+                  aria-label="Choose local sound file"
+                  className="w-full cursor-pointer text-xs text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-xs file:font-medium file:text-foreground hover:file:bg-accent"
+                  onChange={(event) => {
+                    const selected = event.target.files?.[0] ?? null;
+                    setFile(selected);
+                    setError(null);
+                    // Choosing a file is also the natural way to turn on a new,
+                    // previously empty event. An existing disabled rule stays off.
+                    if (selected && !draft.enabled && !draft.audioId && !draft.audioData) {
+                      patch({ enabled: true });
+                    }
+                    event.target.value = "";
+                  }}
+                />
+                {file && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="w-fit px-0 text-muted-foreground"
+                    onClick={() => setFile(null)}
+                  >
+                    Cancel new file selection
+                  </Button>
+                )}
+              </>
             )}
           </div>
 

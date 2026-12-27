@@ -54,6 +54,19 @@ export interface ServerInfo {
   online: boolean;
 }
 
+/** Something the game put on the ground near the character. */
+export interface GroundDrop {
+  id: number;
+  name: string;
+  /** A gold pile: `amount` is the gold in it. */
+  gold: boolean;
+  amount: number;
+  rarity: string;
+  position: Position;
+  /** Epoch milliseconds of when it first appeared. */
+  at: number;
+}
+
 export interface HubStatus {
   profile: string;
   botBase: BotBase;
@@ -69,6 +82,8 @@ export interface HubStatus {
   trainingArea: TrainingArea | null;
   /** Everyone and everything the game shows around the character. */
   entities: Entity[];
+  /** Drops that appeared on the ground in the last few seconds. */
+  drops: GroundDrop[];
 }
 
 export interface LogEntry {

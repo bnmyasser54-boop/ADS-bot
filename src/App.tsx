@@ -36,7 +36,7 @@ import { useGameWindow } from "@/hooks/use-game-window";
 import { SoundAlertProvider } from "@/hooks/use-sound-alerts";
 import { useView } from "@/hooks/use-view";
 import { bridgeRequest, launchBotProcess } from "@/lib/bridge/transport";
-import type { BotCommand } from "@/lib/bridge/types";
+import type { BotCommand, GroundDrop } from "@/lib/bridge/types";
 import { COMMANDS } from "@/lib/commands";
 import type { View } from "@/lib/pages";
 import { defaultSoundAlertSettings, type SoundAlertSettings } from "@/lib/sound-alerts";
@@ -58,6 +58,9 @@ const MENUS: Partial<Record<View, ComponentType>> = {
 };
 
 type DialogState = { mode: "add" } | { mode: "edit"; accountId: string };
+
+/** One empty list for the times there is no status yet, so effects don't re-run. */
+const NO_DROPS: GroundDrop[] = [];
 
 /**
  * The multi-account hub: one tab per account, one bot per tab. Only the active
@@ -339,6 +342,8 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
       chat={data?.chat ?? []}
       vitals={data?.vitals ?? null}
       queue={data?.queue ?? null}
+      drops={status?.drops ?? NO_DROPS}
+      statistics={data?.statistics?.values ?? null}
       characterName={characterName}
       settings={account.soundAlerts ?? defaultSoundAlertSettings()}
       onChange={changeSoundAlerts}

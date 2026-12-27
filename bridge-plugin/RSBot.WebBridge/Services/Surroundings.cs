@@ -182,6 +182,91 @@ internal sealed class Surroundings
         return found;
     }
 
+    /* ------------------------------------------------------------- drops */
+
+    /// <summary>A thing lying on the ground, and when it was first seen.</summary>
+    private sealed class GroundDrop
+    {
+        public uint Id;
+        public string Name;
+        public bool Gold;
+        public long Amount;
+        public string Rarity;
+        public double X;
+        public double Y;
+        public long At;
+    }
+
+    /// <summary>How long a drop stays in the answer after it first appeared.</summary>
+    private const long DropLifetimeMs = 20_000;
+
+    private readonly object _dropLock = new();
+    private readonly Dictionary<uint, GroundDrop> _drops = new();
+
+    /// <summary>
+    ///     Drops that appeared on the ground since the last read, and for a few
+    ///     seconds after they are gone: the bot picks things up quickly, so a drop
+    ///     can be gone again before the hub reads the status.
+    /// </summary>
+    public object Drops(Player player) => Try("what dropped", () => ReadDrops(player), new List<object>());
+
+    private List<object> ReadDrops(Player player)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var here = player.Movement.Source;
+        lock (_dropLock)
+        {
+            foreach (var item in Nearby<SpawnedItem>())
+            {
+                var position = item.Movement.Source;
+                if (position.DistanceTo(here) > SightRange)
+                    continue;
+                if (!_drops.TryGetValue(item.UniqueId, out var drop))
+                {
+                    var record = item.Record;
+                    drop = new GroundDrop
+                    {
+                        Id = item.UniqueId,
+                        Name = record?.GetRealName(true) ?? "",
+                        Gold = record?.IsGold == true,
+                        Amount = item.Amount,
+                        Rarity = item.Rarity.ToString(),
+                        At = now,
+                    };
+                    _drops[item.UniqueId] = drop;
+                }
+                drop.X = Json.Coordinate(position.X);
+                drop.Y = Json.Coordinate(position.Y);
+            }
+
+            foreach (
+                var gone in _drops
+                    .Where(pair => now - pair.Value.At > DropLifetimeMs)
+                    .Select(pair => pair.Key)
+                    .ToList()
+            )
+                _drops.Remove(gone);
+
+            // A long session can pile up entries; the newest are the ones that matter.
+            while (_drops.Count > 60)
+                _drops.Remove(_drops.OrderBy(pair => pair.Value.At).First().Key);
+
+            return _drops
+                .Values.OrderBy(drop => drop.At)
+                .Select(drop => (object)new
+                {
+                    drop.Id,
+                    drop.Name,
+                    drop.Gold,
+                    drop.Amount,
+                    drop.Rarity,
+                    Position = new { X = drop.X, Y = drop.Y },
+                    drop.At,
+                })
+                .ToList();
+        }
+    }
+
     private static T[] Nearby<T>()
         where T : SpawnedEntity => SpawnManager.TryGetEntities<T>(out var entities) ? entities.ToArray() : [];
 
