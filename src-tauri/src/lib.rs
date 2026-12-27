@@ -182,6 +182,7 @@ pub fn run() {
             game_window::embed_game_window,
             game_window::move_game_window,
             game_window::hide_game_window,
+            game_window::restore_game_window,
             game_window::focus_game_window
         ])
         .build(tauri::generate_context!())

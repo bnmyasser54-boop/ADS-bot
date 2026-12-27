@@ -1,4 +1,4 @@
-import { Gamepad2 } from "lucide-react";
+import { Gamepad2, MonitorDown } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { GameWindowController } from "@/hooks/use-game-window";
@@ -19,8 +19,10 @@ export function GamePanel({ game }: GamePanelProps) {
     embedded,
     error,
     explanation,
+    ready,
     fits,
     retry,
+    requestEmbed,
   } = game;
 
   return (
@@ -50,6 +52,12 @@ export function GamePanel({ game }: GamePanelProps) {
                 <div className="max-w-md">
                   <Gamepad2 className="mx-auto mb-3 size-8 text-muted-foreground" aria-hidden="true" />
                   <p className="text-sm text-muted-foreground">{explanation}</p>
+                  {ready && !error && (
+                    <Button size="sm" className="mt-4 gap-2" onClick={requestEmbed}>
+                      <MonitorDown />
+                      Embed game
+                    </Button>
+                  )}
                   {error && (
                     <Button
                       variant="outline"

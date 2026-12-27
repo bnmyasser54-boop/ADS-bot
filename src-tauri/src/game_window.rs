@@ -80,7 +80,16 @@ mod imp {
     const SWP_NOACTIVATE: u32 = 0x0010;
     const SWP_FRAMECHANGED: u32 = 0x0020;
 
+    const WM_ACTIVATE: u32 = 0x0006;
     const WM_ERASEBKGND: u32 = 0x0014;
+    const WM_ACTIVATEAPP: u32 = 0x001C;
+    const WA_ACTIVE: usize = 1;
+
+    const RDW_INVALIDATE: u32 = 0x0001;
+    const RDW_ERASE: u32 = 0x0004;
+    const RDW_ALLCHILDREN: u32 = 0x0080;
+    const RDW_UPDATENOW: u32 = 0x0100;
+    const RDW_FRAME: u32 = 0x0400;
 
     const DPI_HOSTING_BEHAVIOR_INVALID: i32 = -1;
     const DPI_HOSTING_BEHAVIOR_MIXED: i32 = 1;
@@ -152,6 +161,8 @@ mod imp {
         fn GetClientRect(window: Hwnd, rect: *mut Rect) -> i32;
         fn FillRect(dc: Hwnd, rect: *const Rect, brush: Hwnd) -> i32;
         fn InvalidateRect(window: Hwnd, rect: *const Rect, erase: i32) -> i32;
+        fn RedrawWindow(window: Hwnd, rect: *const Rect, region: Hwnd, flags: u32) -> i32;
+        fn PostMessageW(window: Hwnd, message: u32, wparam: usize, lparam: isize) -> i32;
         fn IsIconic(window: Hwnd) -> i32;
         fn IsZoomed(window: Hwnd) -> i32;
     }
@@ -1015,6 +1026,33 @@ mod imp {
         }
     }
 
+    /// Silkroad decides whether it is the active window from WM_ACTIVATE. A
+    /// child window never gets that message again once it is embedded, so the
+    /// game kept the "inactive" state it got when the Hub took the foreground:
+    /// its sound stopped and the renderer was throttled. Post the activation it
+    /// would have got as a top-level window, so it keeps playing inside the Hub.
+    fn keep_active(client: Hwnd) {
+        unsafe {
+            PostMessageW(client, WM_ACTIVATEAPP, 1, 0);
+            PostMessageW(client, WM_ACTIVATE, WA_ACTIVE, 0);
+        }
+    }
+
+    /// Ask the Hub and its WebView2 to paint again once the native child window
+    /// that covered them is gone. Without it the WebView2 keeps the old frame
+    /// for the uncovered rectangle, and the transparent Hub shows the desktop
+    /// through it until the page happens to repaint by itself.
+    fn redraw_host(host: Hwnd) {
+        unsafe {
+            RedrawWindow(
+                host,
+                std::ptr::null(),
+                0,
+                RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_FRAME,
+            );
+        }
+    }
+
     pub fn embed(
         host: Hwnd,
         client: Hwnd,
@@ -1096,6 +1134,9 @@ mod imp {
             entry.panel = panel;
             entry.layout = layout;
         }
+        if layout.show {
+            keep_active(client);
+        }
 
         // Only the active account's game stays inside the hub. The others keep
         // their saved state and are hidden, not destroyed or left on the desktop.
@@ -1175,6 +1216,7 @@ mod imp {
         if let Some(entry) = lock().get_mut(&client) {
             entry.panel = panel;
         }
+        let was_visible = unsafe { IsWindowVisible(client) } != 0;
         let result = ensure_clip_styles(embedded.host)
             .and_then(|()| ensure_clip_styles(panel))
             .and_then(|()| set_rect(client, layout.game, layout.show));
@@ -1182,10 +1224,39 @@ mod imp {
             if let Some(entry) = lock().get_mut(&client) {
                 entry.layout = layout;
             }
+            if layout.show && !was_visible {
+                keep_active(client);
+            }
         }
         result
     }
 
+    /// Takes the game back out of the Hub: it becomes a normal window again,
+    /// then stays hidden unless `show` asks for it on the desktop. Every change
+    /// the embed made is undone and the panel is destroyed, so the Hub's window
+    /// tree is exactly what it was before the game was put in it.
+    pub fn restore(client: Hwnd, process_id: u32, show: bool) {
+        let embedded = lock().get(&client).copied();
+        let Some(embedded) = embedded else {
+            return;
+        };
+        if embedded.process_id != process_id {
+            return;
+        }
+        lock().remove(&client);
+        restore_one(client, embedded);
+        if unsafe { IsWindow(client) } != 0 {
+            unsafe {
+                ShowWindow(client, if show { SW_SHOW } else { SW_HIDE });
+            }
+        }
+        if unsafe { IsWindow(embedded.host) } != 0 {
+            redraw_host(embedded.host);
+        }
+    }
+
+    /// Hides the game of an account that isn't in front, without touching the
+    /// saved state of the window that is embedded right now.
     pub fn hide(client: Hwnd, process_id: u32) {
         let embedded = lock().get(&client).copied();
         let panel = embedded.map(|entry| entry.panel).unwrap_or(0);
@@ -1239,6 +1310,7 @@ mod imp {
         if unsafe { GetFocus() } != client {
             return Err(failure("Couldn't give the game keyboard focus"));
         }
+        keep_active(client);
         Ok(())
     }
 
@@ -1291,6 +1363,7 @@ mod imp {
     ) -> Result<(), String> {
         Ok(())
     }
+    pub fn restore(_client: isize, _process_id: u32, _show: bool) {}
     pub fn hide(_client: isize, _process_id: u32) {}
     pub fn focus(_client: isize) -> Result<(), String> {
         Err("Embedding the game works only in the Windows desktop app.".into())
@@ -1417,6 +1490,14 @@ pub fn move_game_window(
 #[tauri::command]
 pub fn hide_game_window(window: String, process_id: u32) -> Result<(), String> {
     imp::hide(parse_window(&window)?, process_id);
+    Ok(())
+}
+
+/// Takes the game out of the Hub and back to a normal window. `show` leaves it
+/// visible on the desktop; the page leaving Actions only hides it.
+#[tauri::command]
+pub fn restore_game_window(window: String, process_id: u32, show: bool) -> Result<(), String> {
+    imp::restore(parse_window(&window)?, process_id, show);
     Ok(())
 }
 

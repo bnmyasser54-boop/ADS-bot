@@ -12,8 +12,18 @@ export function gameWindowCall<T>(command: string, args: Record<string, unknown>
   return result;
 }
 
-/** Cleanup must not produce an unhandled rejection while a page is changing. */
-export function hideGameWindow(window: string | null, processId: number): void {
-  if (!window) return;
-  void gameWindowCall("hide_game_window", { window, processId }).catch(() => undefined);
+/**
+ * Takes the game back out of the hub and destroys the native panel it lived in.
+ * `show` leaves the game visible as a normal window again (the Detach button);
+ * leaving the Actions page only hides it.
+ */
+export function restoreGameWindow(
+  window: string | null,
+  processId: number,
+  show = false,
+): Promise<void> {
+  if (!window) return Promise.resolve();
+  return gameWindowCall<void>("restore_game_window", { window, processId, show }).catch(
+    () => undefined,
+  );
 }

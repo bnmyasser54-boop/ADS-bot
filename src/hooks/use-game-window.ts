@@ -4,7 +4,7 @@ import { PhysicalPosition, PhysicalSize } from "@tauri-apps/api/dpi";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 
 import type { ClientState } from "@/lib/bridge/data";
-import { gameWindowCall, hideGameWindow } from "@/lib/game-window";
+import { gameWindowCall, restoreGameWindow } from "@/lib/game-window";
 
 interface GameWindowOptions {
   /** Whether the Actions page is currently mounted and visible. */
@@ -49,6 +49,8 @@ export function useGameWindow({
   }, []);
   const [windows, setWindows] = useState(false);
   const [embedded, setEmbedded] = useState(false);
+  /** Only an explicit press puts the game in the hub; it is never automatic. */
+  const [wantsEmbed, setWantsEmbed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -60,8 +62,15 @@ export function useGameWindow({
   const handle = client?.window ?? null;
   const processId = client?.processId ?? 0;
   const mode = client?.mode ?? "none";
-  const canEmbed =
+  /** The game window is there and could be put in this page. */
+  const ready =
     active && windows && !suspended && mode === "client" && handle !== null && processId > 0;
+  const canEmbed = ready && wantsEmbed;
+
+  // A new game window (or a client that went away) starts out on its own again.
+  useEffect(() => {
+    setWantsEmbed(false);
+  }, [handle, mode]);
 
   useEffect(() => {
     if (!isTauri()) {
@@ -99,7 +108,9 @@ export function useGameWindow({
     if (!canEmbed || !element || !viewportElement || !handle) {
       return () => {
         disposed = true;
-        hideGameWindow(handle, processId);
+        // Leaving the page gives the game back to the desktop, hidden, with no
+        // native panel left over the WebView2.
+        void restoreGameWindow(handle, processId);
       };
     }
 
@@ -222,7 +233,7 @@ export function useGameWindow({
       document.removeEventListener("scroll", schedule, true);
       viewportElement.removeEventListener("scroll", schedule);
       unlisten.forEach((stop) => stop());
-      hideGameWindow(handle, processId);
+      void restoreGameWindow(handle, processId);
     };
   }, [canEmbed, handle, processId, attempt, nativeView, nativeWidth, nativeHeight, areaNode, viewportNode]);
 
@@ -412,7 +423,17 @@ export function useGameWindow({
   }, [handle]);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
-  const explanation = error ?? emptyMessage(windows, mode, canEmbed, suspended);
+  const requestEmbed = useCallback(() => setWantsEmbed(true), []);
+  /** Takes the game out of the hub and leaves it as a normal window again. */
+  const detach = useCallback(() => {
+    setWantsEmbed(false);
+    void restoreGameWindow(handle, processId, true);
+  }, [handle, processId]);
+  const toggleEmbed = useCallback(() => {
+    if (embedded) detach();
+    else requestEmbed();
+  }, [embedded, detach, requestEmbed]);
+  const explanation = error ?? emptyMessage(windows, mode, ready, suspended, wantsEmbed);
 
   return {
     viewport,
@@ -429,6 +450,11 @@ export function useGameWindow({
     retry,
     focus,
     showDiagnostics,
+    /** The game can be embedded from this page right now. */
+    ready,
+    requestEmbed,
+    detach,
+    toggleEmbed,
   };
 }
 
@@ -437,13 +463,15 @@ export type GameWindowController = ReturnType<typeof useGameWindow>;
 function emptyMessage(
   windows: boolean,
   mode: ClientState["mode"] | "none",
-  canEmbed: boolean,
+  ready: boolean,
   suspended: boolean,
+  wanted: boolean,
 ) {
   if (suspended) return "The game is hidden while a dialog is open.";
   if (!windows) return "The embedded game window works in the Windows desktop app.";
   if (mode === "clientless") return "This account is in clientless mode, which has no game window. Choose a client in General.";
   if (mode === "none") return "Start the client from the General page to play here.";
-  if (canEmbed) return "Opening the game window…";
-  return "Waiting for the game window. If it stays here, update RSBot.WebBridge.dll.";
+  if (!ready) return "Waiting for the game window. If it stays here, update RSBot.WebBridge.dll.";
+  if (!wanted) return "The game is in its own window. Press Embed game to bring it into the hub.";
+  return "Opening the game window…";
 }

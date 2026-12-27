@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, Check, Loader2, MousePointer2, Plug, Rocket, Unplug } from "lucide-react";
+import { Activity, Check, Loader2, MonitorDown, MonitorUp, MousePointer2, Plug, Rocket, Unplug } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { CommandButton } from "@/components/CommandButton";
@@ -30,9 +30,13 @@ const CONNECTION: Record<ConnectionState, { label: string; tone: DotTone }> = {
 export interface GameHeaderControls {
   handle: string | null;
   embedded: boolean;
+  /** The game window is there and can be embedded right now. */
+  ready: boolean;
   diagnostics: string | null;
   onFocus: () => void;
   onNativeStatus: () => void;
+  /** Puts the game in the page, or takes it back out as a normal window. */
+  onToggleEmbed: () => void;
 }
 
 interface HeaderProps {
@@ -101,6 +105,24 @@ export function Header({
         )}
         {showGameControls && gameControls && (
           <>
+            <Button
+              variant={gameControls.embedded ? "outline" : "default"}
+              size="sm"
+              onClick={gameControls.onToggleEmbed}
+              disabled={!gameControls.embedded && !gameControls.ready}
+              aria-label={gameControls.embedded ? "Detach game" : "Embed game"}
+              title={
+                gameControls.embedded
+                  ? "Take the game out of the hub and leave it as a normal window."
+                  : "Show the game inside this page."
+              }
+              className="gap-2 max-sm:px-2"
+            >
+              {gameControls.embedded ? <MonitorUp /> : <MonitorDown />}
+              <span className="max-xl:hidden">
+                {gameControls.embedded ? "Detach game" : "Embed game"}
+              </span>
+            </Button>
             <Button
               variant="ghost"
               size="sm"

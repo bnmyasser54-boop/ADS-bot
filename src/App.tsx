@@ -368,9 +368,11 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
                   ? {
                       handle: game.handle,
                       embedded: game.embedded,
+                      ready: game.ready,
                       diagnostics: game.diagnostics,
                       onFocus: focusGame,
                       onNativeStatus: showNativeStatus,
+                      onToggleEmbed: game.toggleEmbed,
                     }
                   : undefined
               }
