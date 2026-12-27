@@ -559,10 +559,17 @@ mod imp {
     }
 
     /// Silkroad decides whether it is the active window from WM_ACTIVATE, and
-    /// stops rendering while it thinks it is in the background. The Hub tells
-    /// the game it is still active while it sits in the page, so the game keeps
-    /// drawing even while the user works in the Hub's own menus.
+    /// stops rendering while it thinks it is in the background. While the user
+    /// works in the Hub's own menus the game window is not the foreground
+    /// window, so the Hub tells it that it is still active and it keeps drawing.
+    ///
+    /// A game that does have the foreground window is left alone: Windows sends
+    /// it the real activation, with the window that lost the focus in lParam, and
+    /// a made-up message on top of that is what stops its sound.
     fn keep_active(client: Hwnd) {
+        if unsafe { GetForegroundWindow() } == client {
+            return;
+        }
         unsafe {
             PostMessageW(client, WM_ACTIVATEAPP, 1, 0);
             PostMessageW(client, WM_NCACTIVATE, 1, 0);
