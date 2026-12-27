@@ -40,6 +40,7 @@ import { bridgeRequest, launchBotProcess } from "@/lib/bridge/transport";
 import type { BotCommand, GroundDrop } from "@/lib/bridge/types";
 import { COMMANDS } from "@/lib/commands";
 import { defaultIslandSettings } from "@/lib/island";
+import { setIslandWindow } from "@/lib/island-window";
 import type { View } from "@/lib/pages";
 import { defaultSoundAlertSettings, type SoundAlertSettings } from "@/lib/sound-alerts";
 import { cn } from "@/lib/utils";
@@ -333,6 +334,13 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
   );
   const setRecording = useCallback((enableLog: boolean) => void update({ log: { enableLog } }), [update]);
 
+  const island = account.island ?? defaultIslandSettings();
+  const islandOnDesktop =
+    isTauri() && island.enabled && island.surface === "desktop" && island.mode !== "off";
+  useEffect(() => {
+    void setIslandWindow(islandOnDesktop);
+  }, [islandOnDesktop]);
+
   const Menu = MENUS[view];
   // Both of these have a map that keeps moving, so they do without.
   const dunes = view !== "dashboard" && view !== "map";
@@ -469,15 +477,19 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
           <BottomNav view={view} />
         </div>
 
-        <DynamicIsland
-          settings={account.island ?? defaultIslandSettings()}
-          connection={connection}
-          status={status}
-          data={data}
-          logs={logs}
-          view={view}
-          onNavigate={navigate}
-        />
+        {island.surface !== "desktop" && (
+          <DynamicIsland
+            settings={island}
+            connection={connection}
+            status={status}
+            data={data}
+            logs={logs}
+            view={view}
+            onNavigate={navigate}
+            onCommand={handleRun}
+            onMove={(freeX, freeY) => onUpdate({ island: { ...island, freeX, freeY } })}
+          />
+        )}
 
         <ConnectionDialog
           open={connectionOpen}

@@ -54,6 +54,10 @@ export function useIslandInsights({ connection, status, data, logs, settings }: 
   const logsPrimed = useRef(false);
   const knownDrops = useRef(new Set<number>());
   const dropsPrimed = useRef(false);
+  const seenChat = useRef(new Set<string>());
+  const chatPrimed = useRef(false);
+  const lastKillAt = useRef(Date.now());
+  const lastKills = useRef(0);
   const previousConnection = useRef(connection);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -77,6 +81,7 @@ export function useIslandInsights({ connection, status, data, logs, settings }: 
     previousConnection.current = connection;
     if (before === "connected" && connection === "disconnected") {
       dropsPrimed.current = false;
+      chatPrimed.current = false;
       emit(
         {
           key: "connection-lost",
@@ -298,6 +303,7 @@ export function useIslandInsights({ connection, status, data, logs, settings }: 
         30_000,
       );
     } else if (!before.running && snapshot.running) {
+      lastKillAt.current = Date.now();
       emit(
         {
           key: "bot-started",
@@ -469,6 +475,69 @@ export function useIslandInsights({ connection, status, data, logs, settings }: 
     }
   }, [connection, emit, logs]);
 
+  // ------------------------------------------------------------- stuck watch
+  useEffect(() => {
+    const kills = data?.statistics?.values?.kills ?? 0;
+    if (kills > lastKills.current) {
+      lastKills.current = kills;
+      lastKillAt.current = Date.now();
+    }
+  }, [data?.statistics?.values?.kills]);
+
+  useEffect(() => {
+    const minutes = settings.stuckMinutes;
+    if (!minutes || !status?.running) return;
+    const timer = window.setInterval(() => {
+      if (Date.now() - lastKillAt.current < minutes * 60_000) return;
+      emit(
+        {
+          key: "stuck",
+          kind: "warning",
+          tone: "warning",
+          title: `No kills for ${minutes} min`,
+          detail: "The bot is running but nothing is dying. Check the training area.",
+          view: "training",
+        },
+        minutes * 60_000,
+      );
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [emit, settings.stuckMinutes, status?.running]);
+
+  // ---------------------------------------------------------- chat mentions
+  useEffect(() => {
+    const chat = data?.chat ?? [];
+    if (connection !== "connected") {
+      chat.forEach((message) => seenChat.current.add(message.id));
+      return;
+    }
+    if (!chatPrimed.current) {
+      chat.forEach((message) => seenChat.current.add(message.id));
+      chatPrimed.current = true;
+      return;
+    }
+    const name = status?.character?.name?.toLowerCase() ?? "";
+    for (const message of chat) {
+      if (seenChat.current.has(message.id)) continue;
+      seenChat.current.add(message.id);
+      if (!name || !settings.mentions) continue;
+      if (message.channel === "unique" || message.channel === "stall") continue;
+      if (message.sender && message.sender.toLowerCase() === name) continue;
+      if (!message.text.toLowerCase().includes(name)) continue;
+      emit(
+        {
+          key: `mention-${message.id}`,
+          kind: "chat",
+          tone: "info",
+          title: `${message.sender || "Someone"} mentioned you`,
+          detail: message.text.slice(0, 140),
+          view: "chat",
+        },
+        0,
+      );
+    }
+  }, [connection, data?.chat, emit, settings.mentions, status?.character?.name]);
+
   // ------------------------------------------------------------ the numbers
   const snapshot: IslandSnapshot = {
     character: status?.character?.name ?? null,
@@ -483,6 +552,7 @@ export function useIslandInsights({ connection, status, data, logs, settings }: 
     killsPerHour: data?.statistics?.values?.killsPerHour ?? 0,
     deaths: data?.statistics?.values?.deaths ?? 0,
     sessionSeconds: data?.statistics?.values?.bottingTime ?? 0,
+    expTrend: data?.statistics?.history?.expPerHour ?? [],
   };
 
   const visible = insights.filter((insight) => settings.kinds.includes(insight.kind));

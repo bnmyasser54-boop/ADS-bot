@@ -15,6 +15,8 @@ import {
   ISLAND_HOLD,
   ISLAND_POSITION_LABELS,
   ISLAND_POSITIONS,
+  STUCK_MINUTES,
+  GOAL_LEVEL,
   type IslandPosition,
 } from "@/lib/island";
 import { centerOf } from "@/lib/utils";
@@ -178,6 +180,97 @@ export function SettingsView({ settings, onChange, onManageConnection }: Setting
                 label: ISLAND_POSITION_LABELS[position],
               }))}
               onChange={(position) => onChange({ island: { ...settings.island, position } })}
+            />
+          )}
+        </Row>
+        <Row
+          title="Where the island lives"
+          description="Inside the Hub window, or in its own small always-on-top window over the desktop."
+        >
+          {() => (
+            <Segmented
+              label="Where the island lives"
+              value={settings.island.surface}
+              options={[
+                { value: "hub", label: "In the Hub" },
+                { value: "desktop", label: "On the desktop" },
+              ]}
+              onChange={(surface) => onChange({ island: { ...settings.island, surface } })}
+            />
+          )}
+        </Row>
+        <Row
+          title="Level goal"
+          description="The level you are working towards. 0 hides the goal line."
+        >
+          {(id) => (
+            <NumberField
+              id={id}
+              label="Level goal"
+              value={settings.island.goalLevel}
+              min={GOAL_LEVEL.min}
+              max={GOAL_LEVEL.max}
+              onChange={(goalLevel) => onChange({ island: { ...settings.island, goalLevel } })}
+            />
+          )}
+        </Row>
+        <Row title="Time to the next level" description="An estimate from the EXP per hour.">
+          {(id) => (
+            <Switch
+              id={id}
+              checked={settings.island.eta}
+              onCheckedChange={(eta) => onChange({ island: { ...settings.island, eta } })}
+            />
+          )}
+        </Row>
+        <Row
+          title="EXP chart"
+          description="A small line of EXP per hour over the last few minutes."
+        >
+          {(id) => (
+            <Switch
+              id={id}
+              checked={settings.island.sparkline}
+              onCheckedChange={(sparkline) => onChange({ island: { ...settings.island, sparkline } })}
+            />
+          )}
+        </Row>
+        <Row
+          title="Buttons in the island"
+          description="Start bot, Stop bot and Train here, right inside the open island."
+        >
+          {(id) => (
+            <Switch
+              id={id}
+              checked={settings.island.actions}
+              onCheckedChange={(actions) => onChange({ island: { ...settings.island, actions } })}
+            />
+          )}
+        </Row>
+        <Row
+          title="Stuck watch (minutes)"
+          description="Warns when the bot runs but nothing dies for this long."
+        >
+          {(id) => (
+            <NumberField
+              id={id}
+              label="Stuck watch minutes"
+              value={settings.island.stuckMinutes}
+              min={STUCK_MINUTES.min}
+              max={STUCK_MINUTES.max}
+              onChange={(stuckMinutes) => onChange({ island: { ...settings.island, stuckMinutes } })}
+            />
+          )}
+        </Row>
+        <Row
+          title="Chat mentions"
+          description="Tells you when a chat line names your character."
+        >
+          {(id) => (
+            <Switch
+              id={id}
+              checked={settings.island.mentions}
+              onCheckedChange={(mentions) => onChange({ island: { ...settings.island, mentions } })}
             />
           )}
         </Row>

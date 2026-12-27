@@ -214,6 +214,18 @@
   background: transparent;
 }
 
+/* The island's own window over the desktop: only the island is drawn. */
+[data-island] body {
+  background: transparent;
+  background-image: none;
+  overflow: hidden;
+}
+
+[data-island] #root {
+  height: auto;
+  width: fit-content;
+}
+
 .desktop-frame {
   background: var(--page) fixed;
   clip-path: inset(0 round 10px);
