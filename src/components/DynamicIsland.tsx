@@ -58,6 +58,9 @@ const TONE_CLASS: Record<Insight["tone"], string> = {
 
 const SPRING = { type: "spring", stiffness: 420, damping: 34, mass: 0.7 } as const;
 
+/** 26rem: how wide the island is when it is open. */
+const OPEN_WIDTH = 416;
+
 /**
  * The assistant: the numbers you always want, and a short line whenever
  * something is worth noticing. Dynamic mode folds into a small pill and opens
@@ -113,7 +116,7 @@ export function DynamicIsland({
   if (settings.mode === "notifications") {
     const live = insights.filter((insight) => now - insight.at < settings.hold * 1000).slice(0, 3);
     return (
-      <div className="flex w-[24rem] max-w-[92vw] flex-col gap-2" aria-live="polite">
+      <div className="flex w-[24rem] flex-col gap-2" aria-live="polite">
         <AnimatePresence initial={false}>
           {live.map((insight) => (
             <motion.div
@@ -145,7 +148,10 @@ export function DynamicIsland({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={SPRING}
         className="overflow-hidden rounded-[1.375rem] border bg-popover/92 text-popover-foreground shadow-[0_18px_50px_-20px_var(--glass-shadow)] backdrop-blur-md"
-        style={{ width: open ? "min(92vw, 26rem)" : undefined }}
+        // A fixed width: the island lives in a window of its own, and the
+        // window is resized to this. A vw width would shrink to the window and
+        // the window would never grow.
+        style={{ width: open ? OPEN_WIDTH : undefined }}
         aria-live="polite"
       >
         <AnimatePresence mode="wait" initial={false}>

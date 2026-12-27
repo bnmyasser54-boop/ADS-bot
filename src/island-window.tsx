@@ -91,7 +91,12 @@ export function IslandWindow() {
     const push = () => {
       frame = null;
       const bounds = element.getBoundingClientRect();
-      const next = { width: Math.ceil(bounds.width), height: Math.ceil(bounds.height) };
+      // scrollWidth/scrollHeight see the content even when the window is still
+      // too small for it, so the window can grow to fit what the island draws.
+      const next = {
+        width: Math.ceil(Math.max(bounds.width, element.scrollWidth)),
+        height: Math.ceil(Math.max(bounds.height, element.scrollHeight)),
+      };
       setSize(next);
       void invoke("resize_island_window", next).catch(() => undefined);
     };

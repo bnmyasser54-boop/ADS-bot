@@ -40,7 +40,7 @@ pub async fn set_island_window(app: AppHandle, open: bool) -> Result<(), String>
     // The page tells the island apart by the window's label, not the URL.
     let mut builder = WebviewWindowBuilder::new(&app, ISLAND, WebviewUrl::App("index.html".into()))
         .title("OasisBot Island")
-        .inner_size(360.0, 96.0)
+        .inner_size(440.0, 120.0)
         .decorations(false)
         .transparent(true)
         .always_on_top(true)
