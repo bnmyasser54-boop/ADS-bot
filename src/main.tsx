@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 import "./fonts.css";
 import "./index.css";
@@ -12,9 +13,8 @@ import { WebFrame } from "./desktop/WebFrame";
 const desktop = isTauri();
 document.documentElement.toggleAttribute("data-desktop", desktop);
 
-// The island's own window loads this same page with `?island=1`.
-const island =
-  new URLSearchParams(window.location.search).has("island") || window.location.hash === "#island";
+// The island is this same page in a window of its own, labelled "island".
+const island = isTauri() && getCurrentWebviewWindow().label === "island";
 document.documentElement.toggleAttribute("data-island", island);
 
 if (island) {

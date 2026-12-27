@@ -7,6 +7,7 @@ import { AccountDialog, RemoveAccountDialog } from "@/components/AccountDialog";
 import { AccountTabs, type AccountSignal } from "@/components/AccountTabs";
 import { ActionsView } from "@/components/ActionsView";
 import { ConnectionDialog } from "@/components/ConnectionDialog";
+import { DynamicIsland } from "@/components/DynamicIsland";
 import { Header } from "@/components/Header";
 import { HubDashboard } from "@/components/HubDashboard";
 import { LogsView } from "@/components/LogsView";
@@ -343,9 +344,26 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
     (island.scope === "all" || view === "actions");
 
   // The island lives in its own always-on-top window, so it stays over the
-  // embedded game too. The Hub decides when it is there.
+  // embedded game too. The Hub decides when it is there. When that window
+  // cannot open, the island is drawn inside the Hub instead.
+  const [islandWindow, setIslandWindowOpen] = useState<boolean | null>(null);
+  const islandWindowWarned = useRef(false);
   useEffect(() => {
-    void setIslandWindow(islandVisible);
+    if (!isTauri()) return;
+    let alive = true;
+    void setIslandWindow(islandVisible).then((result) => {
+      if (!alive) return;
+      setIslandWindowOpen(result.ok);
+      if (!result.ok && islandVisible && !islandWindowWarned.current) {
+        islandWindowWarned.current = true;
+        toast.error("The island window couldn't open", {
+          description: result.error || undefined,
+        });
+      }
+    });
+    return () => {
+      alive = false;
+    };
   }, [islandVisible]);
 
   // It always reads the current settings: the window itself opened once.
@@ -515,6 +533,18 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
 
           <BottomNav view={view} />
         </div>
+
+        {islandVisible && islandWindow === false && (
+          <DynamicIsland
+            settings={island}
+            connection={connection}
+            status={status}
+            data={data}
+            logs={logs}
+            onNavigate={navigate}
+            onCommand={handleRun}
+          />
+        )}
 
         <ConnectionDialog
           open={connectionOpen}

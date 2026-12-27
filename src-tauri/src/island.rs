@@ -15,14 +15,19 @@ const ISLAND: &str = "island";
 pub async fn set_island_window(app: AppHandle, open: bool) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(ISLAND) {
         if !open {
-            let _ = window.close();
+            // Destroy, not close: the tray plugin turns a close into a hide,
+            // and a hidden island window would never come back.
+            let _ = window.destroy();
+        } else {
+            let _ = window.show();
         }
         return Ok(());
     }
     if !open {
         return Ok(());
     }
-    WebviewWindowBuilder::new(&app, ISLAND, WebviewUrl::App("index.html?island=1".into()))
+    // The page tells the island apart by the window's label, not the URL.
+    WebviewWindowBuilder::new(&app, ISLAND, WebviewUrl::App("index.html".into()))
         .title("OasisBot Island")
         .inner_size(360.0, 96.0)
         .decorations(false)

@@ -47,6 +47,11 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             Ok(())
         })
         .on_window_ready(|window| {
+            // Only the Hub window lives in the tray. The island's window has to
+            // close for real, or the next time it is opened it would stay hidden.
+            if window.label() != "main" {
+                return;
+            }
             let hidden = window.clone();
             window.on_window_event(move |event| {
                 // Closing hides to the tray. Quit is in the tray menu.

@@ -4,12 +4,16 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
  * The island can live in its own small window over the desktop: always on top,
  * no frame, no taskbar button. The window loads the Hub page with `?island=1`.
  */
-export async function setIslandWindow(open: boolean): Promise<void> {
-  if (!isTauri()) return;
+export async function setIslandWindow(
+  open: boolean,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isTauri()) return { ok: false, error: "Not the desktop app." };
   try {
     await invoke("set_island_window", { open });
-  } catch {
-    // Without the window the island stays inside the Hub, which still works.
+    return { ok: true };
+  } catch (cause) {
+    // The caller falls back to drawing the island inside the Hub.
+    return { ok: false, error: cause instanceof Error ? cause.message : String(cause) };
   }
 }
 
