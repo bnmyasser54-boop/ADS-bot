@@ -187,7 +187,8 @@ pub fn run() {
             game_window::focus_game_window,
             island::set_island_window,
             island::move_island_window,
-            island::resize_island_window
+            island::resize_island_window,
+            island::hub_window_rect
         ])
         .build(tauri::generate_context!())
         .expect("error while building OasisBot Hub");

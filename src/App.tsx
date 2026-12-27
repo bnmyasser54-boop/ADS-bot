@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { AccountDialog, RemoveAccountDialog } from "@/components/AccountDialog";
 import { AccountTabs, type AccountSignal } from "@/components/AccountTabs";
 import { ActionsView } from "@/components/ActionsView";
-import { DynamicIsland } from "@/components/DynamicIsland";
 import { ConnectionDialog } from "@/components/ConnectionDialog";
 import { Header } from "@/components/Header";
 import { HubDashboard } from "@/components/HubDashboard";
@@ -39,6 +38,8 @@ import { useView } from "@/hooks/use-view";
 import { bridgeRequest, launchBotProcess } from "@/lib/bridge/transport";
 import type { BotCommand, GroundDrop } from "@/lib/bridge/types";
 import { COMMANDS } from "@/lib/commands";
+import { emit, listen } from "@tauri-apps/api/event";
+
 import { defaultIslandSettings } from "@/lib/island";
 import { setIslandWindow } from "@/lib/island-window";
 import type { View } from "@/lib/pages";
@@ -335,11 +336,49 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
   const setRecording = useCallback((enableLog: boolean) => void update({ log: { enableLog } }), [update]);
 
   const island = account.island ?? defaultIslandSettings();
-  const islandOnDesktop =
-    isTauri() && island.enabled && island.surface === "desktop" && island.mode !== "off";
+  const islandVisible =
+    isTauri() &&
+    island.enabled &&
+    island.mode !== "off" &&
+    (island.scope === "all" || view === "actions");
+
+  // The island lives in its own always-on-top window, so it stays over the
+  // embedded game too. The Hub decides when it is there.
   useEffect(() => {
-    void setIslandWindow(islandOnDesktop);
-  }, [islandOnDesktop]);
+    void setIslandWindow(islandVisible);
+  }, [islandVisible]);
+
+  // It always reads the current settings: the window itself opened once.
+  useEffect(() => {
+    if (!isTauri() || !islandVisible) return;
+    void emit("island-settings", island);
+  }, [island, islandVisible]);
+
+  // Dragged over the Hub window: keep the new spot, and make it free.
+  useEffect(() => {
+    if (!isTauri()) return;
+    let stop: (() => void) | undefined;
+    void listen<{ x: number; y: number }>("island-moved", (event) => {
+      onUpdate({ island: { ...island, position: "free", freeX: event.payload.x, freeY: event.payload.y } });
+    })
+      .then((unlisten) => {
+        stop = unlisten;
+      })
+      .catch(() => undefined);
+    return () => stop?.();
+  }, [island, onUpdate]);
+
+  // A line in the island that points at a page opens it here.
+  useEffect(() => {
+    if (!isTauri()) return;
+    let stop: (() => void) | undefined;
+    void listen<View>("island-navigate", (event) => navigate(event.payload))
+      .then((unlisten) => {
+        stop = unlisten;
+      })
+      .catch(() => undefined);
+    return () => stop?.();
+  }, [navigate]);
 
   const Menu = MENUS[view];
   // Both of these have a map that keeps moving, so they do without.
@@ -476,20 +515,6 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
 
           <BottomNav view={view} />
         </div>
-
-        {island.surface !== "desktop" && (
-          <DynamicIsland
-            settings={island}
-            connection={connection}
-            status={status}
-            data={data}
-            logs={logs}
-            view={view}
-            onNavigate={navigate}
-            onCommand={handleRun}
-            onMove={(freeX, freeY) => onUpdate({ island: { ...island, freeX, freeY } })}
-          />
-        )}
 
         <ConnectionDialog
           open={connectionOpen}

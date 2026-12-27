@@ -2,6 +2,7 @@
 //! taskbar button. It loads the Hub page with `?island=1`, which draws only
 //! the island. The Hub opens and closes it from its own settings.
 
+use serde::Serialize;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 const ISLAND: &str = "island";
@@ -53,4 +54,31 @@ pub fn resize_island_window(app: AppHandle, width: f64, height: f64) -> Result<(
             .map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+#[derive(Serialize)]
+pub struct HubRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// Where the Hub window is on screen, in the same units the page uses, so the
+/// island can sit on it (top centre, a corner, or where it was dragged).
+#[tauri::command]
+pub fn hub_window_rect(app: AppHandle) -> Result<HubRect, String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "The Hub window isn't open.".to_string())?;
+    let scale = window.scale_factor().map_err(|error| error.to_string())?;
+    let position = window.outer_position().map_err(|error| error.to_string())?;
+    let size = window.inner_size().map_err(|error| error.to_string())?;
+    let scale = if scale > 0.0 { scale } else { 1.0 };
+    Ok(HubRect {
+        x: position.x as f64 / scale,
+        y: position.y as f64 / scale,
+        width: size.width as f64 / scale,
+        height: size.height as f64 / scale,
+    })
 }

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   Bot,
   ChevronRight,
   Coins,
+  MapPin,
   MessageCircle,
   Play,
   Sparkles,
@@ -10,7 +12,6 @@ import {
   Swords,
   TrendingUp,
   TriangleAlert,
-  MapPin,
   type LucideIcon,
 } from "lucide-react";
 
@@ -21,11 +22,9 @@ import { formatDuration, formatNumber } from "@/lib/format";
 import {
   type Insight,
   type InsightKind,
-  type IslandPosition,
   type IslandSettings,
   type IslandSnapshot,
 } from "@/lib/island";
-import { moveIslandWindow } from "@/lib/island-window";
 import type { View } from "@/lib/pages";
 import { cn } from "@/lib/utils";
 
@@ -35,24 +34,10 @@ interface DynamicIslandProps {
   status: HubStatus | null;
   data: BotData | null;
   logs: LogEntry[];
-  view: View;
   onNavigate: (view: View) => void;
-  /** Free mode: the island was dragged to a new spot, as a fraction of the window. */
-  onMove?: (x: number, y: number) => void;
-  /** The island lives in its own window over the desktop: dragging moves that window. */
-  desktopWindow?: boolean;
   /** Start, stop and here. */
   onCommand?: (command: BotCommand) => void;
 }
-
-const POSITION_CLASS: Record<Exclude<IslandPosition, "free">, string> = {
-  "top-center": "top-3 left-1/2 -translate-x-1/2 items-center",
-  "top-left": "top-3 left-3 items-start",
-  "top-right": "top-3 right-3 items-end",
-  "bottom-center": "bottom-3 left-1/2 -translate-x-1/2 items-center",
-  "bottom-left": "bottom-3 left-3 items-start",
-  "bottom-right": "bottom-3 right-3 items-end",
-};
 
 const KIND_ICON: Record<InsightKind, LucideIcon> = {
   progress: Sparkles,
@@ -71,12 +56,13 @@ const TONE_CLASS: Record<Insight["tone"], string> = {
   danger: "text-destructive-text",
 };
 
+const SPRING = { type: "spring", stiffness: 420, damping: 34, mass: 0.7 } as const;
+
 /**
- * The assistant that stays on screen: the numbers you always want, and a short
- * line whenever something is worth noticing. Dynamic mode folds into a small
- * pill and opens when something happens or when the mouse is on it;
- * notifications mode drops the lines in like a notification. In free mode it
- * can be dragged anywhere, in the Hub window or on the desktop.
+ * The assistant: the numbers you always want, and a short line whenever
+ * something is worth noticing. Dynamic mode folds into a small pill and opens
+ * when something happens or when the mouse is on it; notifications mode drops
+ * the lines in like a notification.
  */
 export function DynamicIsland({
   settings,
@@ -84,10 +70,7 @@ export function DynamicIsland({
   status,
   data,
   logs,
-  view,
   onNavigate,
-  onMove,
-  desktopWindow = false,
   onCommand,
 }: DynamicIslandProps) {
   const { insights, snapshot } = useIslandInsights({ connection, status, data, logs, settings });
@@ -95,13 +78,6 @@ export function DynamicIsland({
   const [banner, setBanner] = useState<Insight | null>(null);
   const newestAt = useRef(0);
   const [now, setNow] = useState(() => Date.now());
-  const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
-  const drag = useRef<{
-    pointerX: number;
-    pointerY: number;
-    startX: number;
-    startY: number;
-  } | null>(null);
 
   // The newest line opens the island for a moment.
   useEffect(() => {
@@ -120,65 +96,11 @@ export function DynamicIsland({
   // Notification cards fall away on their own, so the page needs a clock.
   useEffect(() => {
     if (settings.mode !== "notifications") return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    const timer = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(timer);
   }, [settings.mode]);
 
-  const free = settings.position === "free" || desktopWindow;
-
-  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!free) return;
-    if ((event.target as HTMLElement).closest("[data-no-drag]")) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    if (desktopWindow) {
-      drag.current = {
-        pointerX: event.screenX,
-        pointerY: event.screenY,
-        startX: window.screenX,
-        startY: window.screenY,
-      };
-    } else {
-      const bounds = event.currentTarget.getBoundingClientRect();
-      drag.current = { pointerX: event.clientX, pointerY: event.clientY, startX: bounds.left, startY: bounds.top };
-      setDragPos({ x: bounds.left, y: bounds.top });
-    }
-  };
-
-  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    const state = drag.current;
-    if (!state) return;
-    if (desktopWindow) {
-      void moveIslandWindow(
-        state.startX + (event.screenX - state.pointerX),
-        state.startY + (event.screenY - state.pointerY),
-      );
-      return;
-    }
-    const width = event.currentTarget.getBoundingClientRect().width;
-    const x = Math.min(
-      Math.max(0, state.startX + (event.clientX - state.pointerX)),
-      Math.max(0, window.innerWidth - width),
-    );
-    const y = Math.min(
-      Math.max(0, state.startY + (event.clientY - state.pointerY)),
-      Math.max(0, window.innerHeight - 48),
-    );
-    setDragPos({ x, y });
-  };
-
-  const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!drag.current) return;
-    drag.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    if (desktopWindow) return;
-    if (dragPos) onMove?.(dragPos.x / window.innerWidth, dragPos.y / window.innerHeight);
-    setDragPos(null);
-  };
-
   if (!settings.enabled || settings.mode === "off") return null;
-  if (!desktopWindow && settings.scope === "actions" && view !== "actions") return null;
 
   const open = hovering || banner !== null;
   const openView = (insight: Insight) => {
@@ -188,72 +110,75 @@ export function DynamicIsland({
     setHovering(false);
   };
 
-  const freeStyle: React.CSSProperties | undefined = desktopWindow
-    ? undefined
-    : settings.position === "free"
-      ? dragPos
-        ? { left: dragPos.x, top: dragPos.y }
-        : { left: `${settings.freeX * 100}%`, top: `${settings.freeY * 100}%` }
-      : undefined;
-
-  const placement = desktopWindow
-    ? "top-0 left-0 items-start"
-    : settings.position === "free"
-      ? "items-start"
-      : POSITION_CLASS[settings.position];
-
-  const wrapperClass = cn(
-    "pointer-events-none fixed z-40 flex flex-col gap-2",
-    settings.mode === "notifications" && !desktopWindow ? "w-[min(92vw,24rem)]" : "w-fit max-w-[min(92vw,28rem)]",
-    placement,
-  );
-
-  if (settings.mode === "notifications" && !desktopWindow) {
+  if (settings.mode === "notifications") {
     const live = insights.filter((insight) => now - insight.at < settings.hold * 1000).slice(0, 3);
-    if (!live.length) return null;
     return (
-      <div className={wrapperClass} style={freeStyle} aria-live="polite">
-        {live.map((insight) => (
-          <InsightCard key={insight.id} insight={insight} onOpen={openView} />
-        ))}
+      <div className="flex w-[24rem] max-w-[92vw] flex-col gap-2" aria-live="polite">
+        <AnimatePresence initial={false}>
+          {live.map((insight) => (
+            <motion.div
+              key={insight.id}
+              layout
+              initial={{ opacity: 0, y: -22, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.18 } }}
+              transition={SPRING}
+            >
+              <InsightCard insight={insight} onOpen={openView} />
+            </motion.div>
+          ))}
+        </AnimatePresence>
       </div>
     );
   }
 
   return (
     <div
-      className={wrapperClass}
-      style={freeStyle}
-      aria-live="polite"
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      onMouseEnter={() => setHovering(true)}
+      onMouseLeave={() => setHovering(false)}
+      onFocus={() => setHovering(true)}
+      onBlur={() => setHovering(false)}
     >
-      <div
-        className={cn(
-          "pointer-events-auto max-w-full rounded-[1.375rem] border bg-popover/92 text-popover-foreground shadow-[0_18px_50px_-20px_var(--glass-shadow)] backdrop-blur-md",
-          open ? "w-[min(92vw,26rem)]" : "w-fit",
-          free && "cursor-grab active:cursor-grabbing select-none",
-        )}
-        onMouseEnter={() => setHovering(true)}
-        onMouseLeave={() => setHovering(false)}
-        onFocus={() => setHovering(true)}
-        onBlur={() => setHovering(false)}
+      <motion.div
+        layout
+        initial={{ opacity: 0, scale: 0.9, y: -8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={SPRING}
+        className="overflow-hidden rounded-[1.375rem] border bg-popover/92 text-popover-foreground shadow-[0_18px_50px_-20px_var(--glass-shadow)] backdrop-blur-md"
+        style={{ width: open ? "min(92vw, 26rem)" : undefined }}
+        aria-live="polite"
       >
-        {open ? (
-          <Expanded
-            snapshot={snapshot}
-            insights={insights}
-            settings={settings}
-            connection={connection}
-            onOpen={openView}
-            onCommand={onCommand}
-          />
-        ) : (
-          <Pill snapshot={snapshot} settings={settings} connection={connection} />
-        )}
-      </div>
+        <AnimatePresence mode="wait" initial={false}>
+          {open ? (
+            <motion.div
+              key="open"
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.18 }}
+            >
+              <Expanded
+                snapshot={snapshot}
+                insights={insights}
+                settings={settings}
+                connection={connection}
+                onOpen={openView}
+                onCommand={onCommand}
+              />
+            </motion.div>
+          ) : (
+            <motion.div
+              key="pill"
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.14 }}
+            >
+              <Pill snapshot={snapshot} settings={settings} connection={connection} />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
     </div>
   );
 }
@@ -268,11 +193,8 @@ function Pill({
   connection: ConnectionState;
 }) {
   return (
-    <div
-      className="flex cursor-pointer items-center gap-2.5 rounded-[1.375rem] px-3.5 py-2 text-left"
-      aria-label="Assistant"
-    >
-      <span
+    <div className="flex cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left" aria-label="Assistant">
+      <motion.span
         className={cn(
           "size-2 shrink-0 rounded-full",
           connection !== "connected"
@@ -281,6 +203,12 @@ function Pill({
               ? "bg-primary"
               : "bg-muted-foreground",
         )}
+        animate={
+          snapshot.running
+            ? { scale: [1, 1.35, 1], opacity: [1, 0.75, 1] }
+            : { scale: 1, opacity: 1 }
+        }
+        transition={snapshot.running ? { duration: 1.8, repeat: Infinity, ease: "easeInOut" } : undefined}
       />
       <span className="max-w-40 truncate text-[13px] font-medium">
         {snapshot.character ?? "No character"}
@@ -310,9 +238,10 @@ function MiniBar({ ratio, className }: { ratio: number; className: string }) {
   const percent = Math.max(0, Math.min(1, ratio)) * 100;
   return (
     <span className="relative block h-1.5 w-8 overflow-hidden rounded-full bg-secondary">
-      <span
+      <motion.span
         className={cn("absolute inset-y-0 left-0 rounded-full", className)}
-        style={{ width: `${percent}%` }}
+        animate={{ width: `${percent}%` }}
+        transition={{ duration: 0.25 }}
       />
     </span>
   );
@@ -344,17 +273,20 @@ function Sparkline({ points }: { points: number[] }) {
   return (
     <div className="grid gap-1">
       <svg viewBox="0 0 100 24" preserveAspectRatio="none" className="h-6 w-full" aria-hidden="true">
-        <polyline
+        <motion.polyline
           points={coords}
           fill="none"
           stroke="currentColor"
           strokeWidth="1.6"
           vectorEffect="non-scaling-stroke"
           className="text-primary"
+          initial={{ pathLength: 0 }}
+          animate={{ pathLength: 1 }}
+          transition={{ duration: 0.6 }}
         />
       </svg>
       <p className="text-[11px] text-muted-foreground">
-        EXP per hour, last {recent.length} points ({Math.round(recent.length * 10 / 60)} min)
+        EXP per hour, last {recent.length} points ({Math.round((recent.length * 10) / 60)} min)
       </p>
     </div>
   );
@@ -470,11 +402,20 @@ function Expanded({
 
       {insights.length > 0 ? (
         <ul className="grid max-h-56 gap-1 overflow-y-auto pr-1" data-no-drag>
-          {insights.slice(0, 6).map((insight) => (
-            <li key={insight.id}>
-              <InsightRow insight={insight} onOpen={onOpen} />
-            </li>
-          ))}
+          <AnimatePresence initial={false}>
+            {insights.slice(0, 6).map((insight) => (
+              <motion.li
+                key={insight.id}
+                layout
+                initial={{ opacity: 0, x: -12 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 12, transition: { duration: 0.14 } }}
+                transition={SPRING}
+              >
+                <InsightRow insight={insight} onOpen={onOpen} />
+              </motion.li>
+            ))}
+          </AnimatePresence>
         </ul>
       ) : (
         <p className="text-xs text-muted-foreground">Nothing to report yet.</p>
@@ -497,9 +438,10 @@ function VitalLine({
     <div className="flex items-center gap-2">
       <span className="w-6 text-[11px] text-muted-foreground">{label}</span>
       <span className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-secondary">
-        <span
+        <motion.span
           className={cn("absolute inset-y-0 left-0 rounded-full", className)}
-          style={{ width: `${percent}%` }}
+          animate={{ width: `${percent}%` }}
+          transition={{ duration: 0.25 }}
         />
       </span>
       <span className="w-9 text-right text-[11px] text-muted-foreground tabular-nums">
@@ -573,11 +515,15 @@ function InsightCard({
   );
 
   const className =
-    "pointer-events-auto flex w-full items-start gap-2 rounded-2xl border bg-popover/92 px-3.5 py-2.5 text-left text-popover-foreground shadow-[0_18px_50px_-20px_var(--glass-shadow)] backdrop-blur-md";
+    "flex w-full items-start gap-2 rounded-2xl border bg-popover/92 px-3.5 py-2.5 text-left text-popover-foreground shadow-[0_18px_50px_-20px_var(--glass-shadow)] backdrop-blur-md";
 
   if (!insight.view) return <div className={className}>{body}</div>;
   return (
-    <button type="button" onClick={() => onOpen(insight)} className={cn(className, "transition-colors hover:bg-accent")}>
+    <button
+      type="button"
+      onClick={() => onOpen(insight)}
+      className={cn(className, "transition-colors hover:bg-accent")}
+    >
       {body}
     </button>
   );
