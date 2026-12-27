@@ -1,4 +1,5 @@
 import type { BridgeOptions } from "@/lib/bridge";
+import type { IslandSettings } from "@/lib/island";
 import type { SoundAlertSettings } from "@/lib/sound-alerts";
 
 /** Limits for `mapRate`. The bot itself moves everyone about sixty times a second. */
@@ -30,6 +31,8 @@ export interface HubSettings extends BridgeOptions {
   gameViewHeight: number;
   /** Hub-side sound events, stored separately from the bot's own alarms. */
   soundAlerts: SoundAlertSettings;
+  /** The dynamic island: what it shows, where, and in which mode. */
+  island: IslandSettings;
 }
 
 export type UpdateSettings = (change: Partial<HubSettings>) => void;

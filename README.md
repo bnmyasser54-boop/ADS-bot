@@ -73,6 +73,7 @@ OasisBot-Hub.exe  ──HTTP, 127.0.0.1:7710-7799──►  RSBot.WebBridge.dll 
 | الوحوش والـ party على الخريطة، والـ HP بتاعهم | `bridge-plugin/RSBot.WebBridge/Services/Surroundings.cs` |
 | صور اللعبة (الأيقونات والخريطة) | `Pictures.cs` في نفس الفولدر، و`src/lib/bridge/pictures.ts` في الـ Hub |
 | شكل خريطة الـ Dashboard | `src/lib/map-scene.ts`، وصفحة Map في `src/components/menus/WorldMap.tsx` |
+| الأيسلاند الديناميك | `src/components/DynamicIsland.tsx`، والملاحظات في `src/hooks/use-island.tsx`، وإعداداته في `src/lib/island.ts` |
 | سرعة الخريطتين (Map frames per second) | الحدود والرقم الافتراضي في `src/hooks/use-settings.ts`، ونعومة الحركة في `src/lib/glide.ts` |
 | الحاجات اللي البلجن بيستخدمها من جوه البوت | `bridge-plugin/RSBot.WebBridge/Interop/Upstream.cs` |
 | اختبارات البلجن | `bridge-plugin/Tests` |

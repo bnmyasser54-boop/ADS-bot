@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using RSBot.Core;
 using RSBot.Core.Event;
+using RSBot.Core.Components;
+using RSBot.Core.Extensions;
 using RSBot.Core.Network;
 using RSBot.Core.Objects;
+using RSBot.Core.Objects.Spawn;
 using RSBot.WebBridge.Interop;
 using Action = System.Action;
 
@@ -78,8 +81,43 @@ internal sealed class Feeds
     /// <summary>Something the bridge itself has to say.</summary>
     public void Warn(string message) => _log.Add(id => new LogLine(id, Now, "warning", $"[WebBridge] {message}"));
 
-    public void Say(string channel, string sender, string text, string to = null) =>
-        _chat.Add(id => new ChatLine(id, Now, channel, sender, text, to));
+    /// <summary>The hub's name for a chat channel.</summary>
+    public static string ChannelName(ChatType type) =>
+        type switch
+        {
+            ChatType.Private => "private",
+            ChatType.Party => "party",
+            ChatType.Guild => "guild",
+            ChatType.Union => "union",
+            ChatType.Academy => "academy",
+            ChatType.Global or ChatType.Notice => "global",
+            ChatType.Stall => "stall",
+            _ => "all",
+        };
+
+    private readonly Dictionary<string, long> _said = new();
+
+    public void Say(string channel, string sender, string text, string to = null)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+        var now = Now;
+        var key = $"{channel}\n{sender}\n{to}\n{text}";
+        lock (_said)
+        {
+            // The bot's own chat event and the chat packet both arrive for the
+            // same line, so a line that was just added is not added again.
+            if (_said.TryGetValue(key, out var at) && now - at < 2000)
+                return;
+            _said[key] = now;
+            if (_said.Count > 400)
+            {
+                foreach (var old in _said.Where(pair => now - pair.Value > 10_000).Select(pair => pair.Key).ToList())
+                    _said.Remove(old);
+            }
+        }
+        _chat.Add(id => new ChatLine(id, now, channel, sender, text, to));
+    }
 
     private void OnAddLog(string message, LogLevel level)
     {
@@ -96,20 +134,59 @@ internal sealed class Feeds
         _log.Add(id => new LogLine(id, Now, name, message));
     }
 
-    private void OnMessage(string message, string sender, ChatType type)
+    private void OnMessage(string message, string sender, ChatType type) => Say(ChannelName(type), sender, message);
+}
+
+/// <summary>
+///     Reads the game's chat packets directly. The bot's own chat handler drops
+///     the "All" lines of players it cannot see on the map, and those are most
+///     of the chat, so the hub would show an almost empty channel.
+/// </summary>
+internal sealed class ChatPackets : IPacketHandler
+{
+    private readonly Feeds _feeds;
+
+    public ChatPackets(Feeds feeds) => _feeds = feeds;
+
+    public ushort Opcode => 0x3026;
+
+    public PacketDestination Destination => PacketDestination.Client;
+
+    public void Invoke(Packet packet)
     {
-        var channel = type switch
+        try
         {
-            ChatType.Private => "private",
-            ChatType.Party => "party",
-            ChatType.Guild => "guild",
-            ChatType.Union => "union",
-            ChatType.Academy => "academy",
-            ChatType.Global or ChatType.Notice => "global",
-            ChatType.Stall => "stall",
-            _ => "all",
-        };
-        Say(channel, sender, message);
+            var type = (ChatType)packet.ReadByte();
+            switch (type)
+            {
+                case ChatType.All:
+                case ChatType.AllGM:
+                    var senderId = packet.ReadUInt();
+                    _feeds.Say("all", SenderName(senderId), packet.ReadConditonalString());
+                    break;
+                case ChatType.Notice:
+                    _feeds.Say("global", "Notice", packet.ReadConditonalString());
+                    break;
+                case ChatType.Npc:
+                    break;
+                default:
+                    var sender = packet.ReadString();
+                    _feeds.Say(Feeds.ChannelName(type), sender, packet.ReadConditonalString());
+                    break;
+            }
+        }
+        catch
+        {
+            // A packet this plugin can't read is the bot's business, not the hub's.
+        }
+    }
+
+    private static string SenderName(uint id)
+    {
+        var player = Game.Player;
+        if (player != null && player.UniqueId == id)
+            return player.Name;
+        return SpawnManager.TryGetEntity<SpawnedPlayer>(id, out var sender) ? sender.Name : "";
     }
 }
 

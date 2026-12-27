@@ -1,13 +1,22 @@
 import { useId, type ReactNode } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
 
-import { NumberField } from "@/components/fields";
+import { NumberField, SelectField } from "@/components/fields";
 import { Segmented } from "@/components/Segmented";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { GAME_VIEW, MAP_RATE, type HubSettings, type UpdateSettings } from "@/hooks/use-settings";
 import { setTheme, useTheme } from "@/hooks/use-theme";
+import {
+  INSIGHT_KIND_HINTS,
+  INSIGHT_KIND_LABELS,
+  INSIGHT_KINDS,
+  ISLAND_HOLD,
+  ISLAND_POSITION_LABELS,
+  ISLAND_POSITIONS,
+  type IslandPosition,
+} from "@/lib/island";
 import { centerOf } from "@/lib/utils";
 
 interface SettingsViewProps {
@@ -126,6 +135,111 @@ export function SettingsView({ settings, onChange, onManageConnection }: Setting
             </Row>
           </>
         )}
+      </Section>
+
+      <Section title="Dynamic island">
+        <Row
+          title="Show the assistant"
+          description="A small pill with the numbers that matter, and a line whenever something is worth noticing."
+        >
+          {(id) => (
+            <Switch
+              id={id}
+              checked={settings.island.enabled}
+              onCheckedChange={(enabled) => onChange({ island: { ...settings.island, enabled } })}
+            />
+          )}
+        </Row>
+        <Row
+          title="Mode"
+          description="Dynamic folds into a pill and opens by itself; notifications drop the lines in like a notification."
+        >
+          {() => (
+            <Segmented
+              label="Island mode"
+              value={settings.island.mode}
+              options={[
+                { value: "dynamic", label: "Dynamic" },
+                { value: "notifications", label: "Notifications" },
+                { value: "off", label: "Off" },
+              ]}
+              onChange={(mode) => onChange({ island: { ...settings.island, mode } })}
+            />
+          )}
+        </Row>
+        <Row title="Position" description="Where the island sits on the window.">
+          {(id) => (
+            <SelectField<IslandPosition>
+              id={id}
+              label="Island position"
+              value={settings.island.position}
+              options={ISLAND_POSITIONS.map((position) => ({
+                value: position,
+                label: ISLAND_POSITION_LABELS[position],
+              }))}
+              onChange={(position) => onChange({ island: { ...settings.island, position } })}
+            />
+          )}
+        </Row>
+        <Row title="Where it shows" description="On every page of the Hub, or only on Actions.">
+          {() => (
+            <Segmented
+              label="Where the island shows"
+              value={settings.island.scope}
+              options={[
+                { value: "all", label: "Every page" },
+                { value: "actions", label: "Actions only" },
+              ]}
+              onChange={(scope) => onChange({ island: { ...settings.island, scope } })}
+            />
+          )}
+        </Row>
+        <Row
+          title="Stay open for (seconds)"
+          description="How long an insight keeps the island open before it folds again."
+        >
+          {(id) => (
+            <NumberField
+              id={id}
+              label="Island open seconds"
+              value={settings.island.hold}
+              min={ISLAND_HOLD.min}
+              max={ISLAND_HOLD.max}
+              onChange={(hold) => onChange({ island: { ...settings.island, hold } })}
+            />
+          )}
+        </Row>
+        <Row
+          title="Show the rates"
+          description="EXP per hour and the rest of the session numbers inside the island."
+        >
+          {(id) => (
+            <Switch
+              id={id}
+              checked={settings.island.showRates}
+              onCheckedChange={(showRates) => onChange({ island: { ...settings.island, showRates } })}
+            />
+          )}
+        </Row>
+        {INSIGHT_KINDS.map((kind) => {
+          const on = settings.island.kinds.includes(kind);
+          return (
+            <Row key={kind} title={INSIGHT_KIND_LABELS[kind]} description={INSIGHT_KIND_HINTS[kind]}>
+              {(id) => (
+                <Switch
+                  id={id}
+                  checked={on}
+                  onCheckedChange={(next) => {
+                    const kinds = next
+                      ? INSIGHT_KINDS.filter((item) => item === kind || settings.island.kinds.includes(item))
+                      : settings.island.kinds.filter((item) => item !== kind);
+                    onChange({ island: { ...settings.island, kinds } });
+                  }}
+                />
+              )}
+            </Row>
+          );
+        })}
       </Section>
 
       <Section title="Commands">

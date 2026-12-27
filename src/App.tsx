@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { AccountDialog, RemoveAccountDialog } from "@/components/AccountDialog";
 import { AccountTabs, type AccountSignal } from "@/components/AccountTabs";
 import { ActionsView } from "@/components/ActionsView";
+import { DynamicIsland } from "@/components/DynamicIsland";
 import { ConnectionDialog } from "@/components/ConnectionDialog";
 import { Header } from "@/components/Header";
 import { HubDashboard } from "@/components/HubDashboard";
@@ -38,6 +39,7 @@ import { useView } from "@/hooks/use-view";
 import { bridgeRequest, launchBotProcess } from "@/lib/bridge/transport";
 import type { BotCommand, GroundDrop } from "@/lib/bridge/types";
 import { COMMANDS } from "@/lib/commands";
+import { defaultIslandSettings } from "@/lib/island";
 import type { View } from "@/lib/pages";
 import { defaultSoundAlertSettings, type SoundAlertSettings } from "@/lib/sound-alerts";
 import { cn } from "@/lib/utils";
@@ -466,6 +468,16 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
 
           <BottomNav view={view} />
         </div>
+
+        <DynamicIsland
+          settings={account.island ?? defaultIslandSettings()}
+          connection={connection}
+          status={status}
+          data={data}
+          logs={logs}
+          view={view}
+          onNavigate={navigate}
+        />
 
         <ConnectionDialog
           open={connectionOpen}

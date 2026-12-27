@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Text.Json.Nodes;
 using RSBot.Core;
+using RSBot.Core.Network;
 using RSBot.Core.Plugins;
 using RSBot.WebBridge.Configuration;
 using RSBot.WebBridge.Interop;
@@ -37,6 +38,7 @@ public class WebBridgePlugin : IPlugin
         {
             var config = WebBridgeConfigStore.Load(Kernel.BasePath);
             var feeds = new Feeds();
+            PacketManager.RegisterHandler(new ChatPackets(feeds));
             _server = new BridgeHttpServer(config, feeds.Warn);
             Route(_server.Routes, config, feeds);
             if (!config.AutoStart)

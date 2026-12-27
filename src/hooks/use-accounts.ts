@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { GAME_VIEW, MAP_RATE, type HubSettings } from "@/hooks/use-settings";
+import { defaultIslandSettings, normaliseIslandSettings } from "@/lib/island";
 import { defaultSoundAlertSettings, normaliseSoundAlertSettings } from "@/lib/sound-alerts";
 
 /**
@@ -97,6 +98,7 @@ export function freshAccount(accounts: Account[], name?: string): Account {
     gameViewWidth: GAME_VIEW.defaultWidth,
     gameViewHeight: GAME_VIEW.defaultHeight,
     soundAlerts: defaultSoundAlertSettings(),
+    island: defaultIslandSettings(),
     botPath: "",
     botArgs: "",
   };
@@ -134,6 +136,7 @@ function normalise(value: unknown): Account | null {
     gameViewWidth: dimension(stored.gameViewWidth, base.gameViewWidth),
     gameViewHeight: dimension(stored.gameViewHeight, base.gameViewHeight),
     soundAlerts: normaliseSoundAlertSettings(stored.soundAlerts),
+    island: normaliseIslandSettings(stored.island),
     botPath: text(stored.botPath),
     botArgs: text(stored.botArgs),
   };
