@@ -26,8 +26,19 @@ pub async fn set_island_window(app: AppHandle, open: bool) -> Result<(), String>
     if !open {
         return Ok(());
     }
+    // WebView2 keeps one environment per set of browser arguments. A window
+    // built with different arguments than the Hub fails with "not in the
+    // correct state", so the island uses exactly the Hub's arguments.
+    let browser_args = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == "main")
+        .and_then(|window| window.additional_browser_args.clone());
+
     // The page tells the island apart by the window's label, not the URL.
-    WebviewWindowBuilder::new(&app, ISLAND, WebviewUrl::App("index.html".into()))
+    let mut builder = WebviewWindowBuilder::new(&app, ISLAND, WebviewUrl::App("index.html".into()))
         .title("OasisBot Island")
         .inner_size(360.0, 96.0)
         .decorations(false)
@@ -35,7 +46,11 @@ pub async fn set_island_window(app: AppHandle, open: bool) -> Result<(), String>
         .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)
-        .shadow(false)
+        .shadow(false);
+    if let Some(args) = browser_args {
+        builder = builder.additional_browser_args(&args);
+    }
+    builder
         .build()
         .map_err(|error| format!("The island window couldn't open: {error}"))?;
     Ok(())
