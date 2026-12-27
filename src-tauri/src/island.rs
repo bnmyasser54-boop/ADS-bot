@@ -8,8 +8,11 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 const ISLAND: &str = "island";
 
 /// Opens the island window, or closes it. Called when the setting changes.
+///
+/// Async, so it runs off the main thread: building a webview window on the
+/// main thread would block the Hub window that is still opening.
 #[tauri::command]
-pub fn set_island_window(app: AppHandle, open: bool) -> Result<(), String> {
+pub async fn set_island_window(app: AppHandle, open: bool) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(ISLAND) {
         if !open {
             let _ = window.close();
