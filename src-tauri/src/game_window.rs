@@ -62,6 +62,7 @@ mod imp {
     const SW_HIDE: i32 = 0;
     const SW_SHOWNOACTIVATE: i32 = 4;
     const SW_SHOW: i32 = 5;
+    const SWP_NOZORDER: u32 = 0x0004;
     const SWP_NOACTIVATE: u32 = 0x0010;
     const SWP_FRAMECHANGED: u32 = 0x0020;
 
@@ -72,7 +73,6 @@ mod imp {
     /// How often the game is told it is still the active window.
     const ACTIVATE_EVERY: Duration = Duration::from_millis(1500);
 
-    const HWND_TOP: Hwnd = 0;
     const HWND_TOPMOST: Hwnd = -1;
     const HWND_NOTOPMOST: Hwnd = -2;
 
@@ -537,15 +537,18 @@ mod imp {
         if width < 1 || height < 1 {
             return Err("The game area is too small.".into());
         }
+        // The window is owned by the Hub, so Windows keeps it in front of the
+        // Hub by itself; the z-order is left alone so it never floats over the
+        // other programs the user has open.
         if unsafe {
             SetWindowPos(
                 client,
-                HWND_TOP,
+                0,
                 game.left,
                 game.top,
                 width,
                 height,
-                SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
             )
         } == 0
         {
