@@ -9,6 +9,7 @@ mod imp {
     use std::collections::HashMap;
     use std::fmt::Write as _;
     use std::sync::{Mutex, MutexGuard, OnceLock};
+    use std::time::Duration;
 
     type Hwnd = isize;
     type WindowEnumCallback = unsafe extern "system" fn(Hwnd, isize) -> i32;
@@ -83,7 +84,10 @@ mod imp {
     const WM_ACTIVATE: u32 = 0x0006;
     const WM_ERASEBKGND: u32 = 0x0014;
     const WM_ACTIVATEAPP: u32 = 0x001C;
+    const WM_NCACTIVATE: u32 = 0x0086;
     const WA_ACTIVE: usize = 1;
+    /// How often the embedded game is told it is still the active window.
+    const ACTIVATE_EVERY: Duration = Duration::from_millis(1500);
 
     const RDW_INVALIDATE: u32 = 0x0001;
     const RDW_ERASE: u32 = 0x0004;
@@ -1034,8 +1038,35 @@ mod imp {
     fn keep_active(client: Hwnd) {
         unsafe {
             PostMessageW(client, WM_ACTIVATEAPP, 1, 0);
+            PostMessageW(client, WM_NCACTIVATE, 1, 0);
             PostMessageW(client, WM_ACTIVATE, WA_ACTIVE, 0);
         }
+    }
+
+    static ACTIVATOR: OnceLock<()> = OnceLock::new();
+
+    /// One activation is not always enough: a client that mutes itself again
+    /// later (or that was busy when the first message came) would stay silent
+    /// for as long as it lives in the Hub, because Windows never sends a child
+    /// window another WM_ACTIVATE. A quiet thread repeats the activation for
+    /// every embedded game that is on screen: three posted messages, and a
+    /// hidden window is left alone.
+    fn ensure_activator() {
+        ACTIVATOR.get_or_init(|| {
+            let _ = std::thread::Builder::new()
+                .name("game-activation".into())
+                .spawn(|| loop {
+                    std::thread::sleep(ACTIVATE_EVERY);
+                    let clients: Vec<Hwnd> = lock()
+                        .iter()
+                        .filter(|(client, _)| unsafe { IsWindowVisible(*client) } != 0)
+                        .map(|(client, _)| *client)
+                        .collect();
+                    for client in clients {
+                        keep_active(client);
+                    }
+                });
+        });
     }
 
     /// Ask the Hub and its WebView2 to paint again once the native child window
@@ -1136,6 +1167,7 @@ mod imp {
         }
         if layout.show {
             keep_active(client);
+            ensure_activator();
         }
 
         // Only the active account's game stays inside the hub. The others keep
@@ -1260,6 +1292,7 @@ mod imp {
     pub fn hide(client: Hwnd, process_id: u32) {
         let embedded = lock().get(&client).copied();
         let panel = embedded.map(|entry| entry.panel).unwrap_or(0);
+        let host = embedded.map(|entry| entry.host).unwrap_or(0);
         if let Some(entry) = embedded {
             if entry.process_id != process_id {
                 return;
@@ -1290,6 +1323,11 @@ mod imp {
             unsafe {
                 ShowWindow(panel, SW_HIDE);
             }
+        }
+        // The panel covered part of the WebView2; make the Hub paint that
+        // rectangle again, or the transparent window shows the desktop there.
+        if host != 0 && unsafe { IsWindow(host) } != 0 {
+            redraw_host(host);
         }
     }
 

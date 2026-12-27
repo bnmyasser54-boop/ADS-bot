@@ -19,6 +19,11 @@ on:
       - "vite.config.ts"
       - ".github/workflows/hub-exe.yml"
   workflow_dispatch:
+    inputs:
+      quick:
+        description: "Quick build: OasisBot-Hub.exe only, no installer and no checks"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -68,10 +73,17 @@ jobs:
       - run: npm run typecheck
 
       - name: Build the program and the installer
+        if: ${{ !inputs.quick }}
         run: npm run tauri -- build --bundles nsis
+
+      # Same program, without the installer and the checks, for a quick round.
+      - name: Build the program only
+        if: ${{ inputs.quick }}
+        run: npm run tauri -- build --no-bundle
 
       # After the build, because the tests need the pages it made.
       - name: Test the connection to the bridge
+        if: ${{ !inputs.quick }}
         working-directory: src-tauri
         run: cargo test --release --lib
 
@@ -80,13 +92,16 @@ jobs:
         run: |
           mkdir -p release
           cp src-tauri/target/release/OasisBot-Hub.exe release/
-          cp src-tauri/target/release/bundle/nsis/*-setup.exe release/OasisBot-Hub-Setup.exe
+          if [ "${{ inputs.quick }}" != "true" ]; then
+            cp src-tauri/target/release/bundle/nsis/*-setup.exe release/OasisBot-Hub-Setup.exe
+          fi
           for file in release/*.exe; do
             echo "::notice title=$(basename "$file")::$(stat -c %s "$file") bytes"
           done
 
       # Without that, the hub can't open the bot.
       - name: Check that the program asks for administrator and opens its window
+        if: ${{ !inputs.quick }}
         shell: pwsh
         run: |
           $exe = Resolve-Path release/OasisBot-Hub.exe

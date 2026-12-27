@@ -4,7 +4,7 @@ import { PhysicalPosition, PhysicalSize } from "@tauri-apps/api/dpi";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 
 import type { ClientState } from "@/lib/bridge/data";
-import { gameWindowCall, restoreGameWindow } from "@/lib/game-window";
+import { gameWindowCall, hideGameWindow, restoreGameWindow } from "@/lib/game-window";
 
 interface GameWindowOptions {
   /** Whether the Actions page is currently mounted and visible. */
@@ -51,6 +51,8 @@ export function useGameWindow({
   const [embedded, setEmbedded] = useState(false);
   /** Only an explicit press puts the game in the hub; it is never automatic. */
   const [wantsEmbed, setWantsEmbed] = useState(false);
+  /** Detach puts the game back on the desktop, so the cleanup must not hide it. */
+  const detaching = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -69,6 +71,7 @@ export function useGameWindow({
 
   // A new game window (or a client that went away) starts out on its own again.
   useEffect(() => {
+    detaching.current = false;
     setWantsEmbed(false);
   }, [handle, mode]);
 
@@ -108,9 +111,10 @@ export function useGameWindow({
     if (!canEmbed || !element || !viewportElement || !handle) {
       return () => {
         disposed = true;
-        // Leaving the page gives the game back to the desktop, hidden, with no
-        // native panel left over the WebView2.
-        void restoreGameWindow(handle, processId);
+        // Leaving the page hides the embedded game but keeps it inside the hub;
+        // it comes back when this page returns. A game that was never embedded
+        // (or was detached) is left alone.
+        if (wantsEmbed && !detaching.current) hideGameWindow(handle, processId);
       };
     }
 
@@ -233,7 +237,8 @@ export function useGameWindow({
       document.removeEventListener("scroll", schedule, true);
       viewportElement.removeEventListener("scroll", schedule);
       unlisten.forEach((stop) => stop());
-      void restoreGameWindow(handle, processId);
+      if (detaching.current) void restoreGameWindow(handle, processId, true);
+      else hideGameWindow(handle, processId);
     };
   }, [canEmbed, handle, processId, attempt, nativeView, nativeWidth, nativeHeight, areaNode, viewportNode]);
 
@@ -423,9 +428,13 @@ export function useGameWindow({
   }, [handle]);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
-  const requestEmbed = useCallback(() => setWantsEmbed(true), []);
+  const requestEmbed = useCallback(() => {
+    detaching.current = false;
+    setWantsEmbed(true);
+  }, []);
   /** Takes the game out of the hub and leaves it as a normal window again. */
   const detach = useCallback(() => {
+    detaching.current = true;
     setWantsEmbed(false);
     void restoreGameWindow(handle, processId, true);
   }, [handle, processId]);

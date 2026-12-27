@@ -13,9 +13,17 @@ export function gameWindowCall<T>(command: string, args: Record<string, unknown>
 }
 
 /**
+ * Hides the embedded game while its page is not in front. The game stays inside
+ * the hub, so the page coming back shows it again without embedding it anew.
+ */
+export function hideGameWindow(window: string | null, processId: number): void {
+  if (!window) return;
+  void gameWindowCall("hide_game_window", { window, processId }).catch(() => undefined);
+}
+
+/**
  * Takes the game back out of the hub and destroys the native panel it lived in.
- * `show` leaves the game visible as a normal window again (the Detach button);
- * leaving the Actions page only hides it.
+ * `show` leaves the game visible as a normal window again (the Detach button).
  */
 export function restoreGameWindow(
   window: string | null,
