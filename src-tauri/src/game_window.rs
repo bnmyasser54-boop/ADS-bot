@@ -1059,7 +1059,7 @@ mod imp {
                     std::thread::sleep(ACTIVATE_EVERY);
                     let clients: Vec<Hwnd> = lock()
                         .iter()
-                        .filter(|(client, _)| unsafe { IsWindowVisible(*client) } != 0)
+                        .filter(|(client, _)| unsafe { IsWindowVisible(**client) } != 0)
                         .map(|(client, _)| *client)
                         .collect();
                     for client in clients {
