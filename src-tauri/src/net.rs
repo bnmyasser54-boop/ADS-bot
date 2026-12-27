@@ -262,8 +262,18 @@ mod tests {
                     break;
                 }
                 seen.extend_from_slice(&chunk[..read]);
-                if find(&seen, b"\r\n\r\n").is_some() {
-                    break;
+                if let Some(end) = find(&seen, b"\r\n\r\n") {
+                    // The headers can arrive before the body: wait for the whole
+                    // Content-Length too, or the handler sees half a request.
+                    let head = String::from_utf8_lossy(&seen[..end]).to_lowercase();
+                    let length = head
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length:"))
+                        .and_then(|value| value.trim().parse::<usize>().ok())
+                        .unwrap_or(0);
+                    if seen.len() >= end + 4 + length {
+                        break;
+                    }
                 }
             }
             let text = String::from_utf8_lossy(&seen).to_string();
