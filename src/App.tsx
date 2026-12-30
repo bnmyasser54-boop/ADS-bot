@@ -40,6 +40,7 @@ import { bridgeRequest, launchBotProcess } from "@/lib/bridge/transport";
 import type { BotCommand, GroundDrop } from "@/lib/bridge/types";
 import { COMMANDS } from "@/lib/commands";
 import { ASSISTANT_HOTKEY_LABELS, defaultAssistantSettings } from "@/lib/assistant";
+import { setNotesWindow } from "@/lib/notes-window";
 import type { View } from "@/lib/pages";
 import { defaultSoundAlertSettings, type SoundAlertSettings } from "@/lib/sound-alerts";
 import { cn } from "@/lib/utils";
@@ -204,6 +205,7 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
   const [connectionOpen, setConnectionOpen] = useState(false);
   const [stopOpen, setStopOpen] = useState(false);
   const [nativeStatusOpen, setNativeStatusOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [launching, setLaunching] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
 
@@ -217,7 +219,9 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
   const game = useGameWindow({
     active: view === "actions",
     client: data?.client ?? null,
-    suspended: connectionOpen || stopOpen || nativeStatusOpen || suspendGame,
+    // The palette sits over the page, so the native game window steps aside
+    // while it is open, the same way it does for a dialog.
+    suspended: connectionOpen || stopOpen || nativeStatusOpen || assistantOpen || suspendGame,
     nativeView: account.nativeGameView,
     nativeWidth: account.gameViewWidth,
     nativeHeight: account.gameViewHeight,
@@ -334,7 +338,20 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
   const setRecording = useCallback((enableLog: boolean) => void update({ log: { enableLog } }), [update]);
 
   const assistant = account.assistant ?? defaultAssistantSettings();
-  const [assistantOpen, setAssistantOpen] = useState(false);
+
+  // Notes live in their own always-on-top window so they stay visible over the
+  // embedded game; when that window can't open, they fall back to a toast.
+  const [notesWindow, setNotesWindowOpen] = useState(false);
+  useEffect(() => {
+    if (!isTauri()) return;
+    let alive = true;
+    void setNotesWindow(assistant.enabled && assistant.announce).then((result) => {
+      if (alive) setNotesWindowOpen(result.ok);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [assistant.enabled, assistant.announce]);
 
   const Menu = MENUS[view];
   // Both of these have a map that keeps moving, so they do without.
@@ -484,6 +501,7 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
           onOpenChange={setAssistantOpen}
           onNavigate={navigate}
           onRun={handleRun}
+          notesWindow={notesWindow}
         />
 
         <ConnectionDialog

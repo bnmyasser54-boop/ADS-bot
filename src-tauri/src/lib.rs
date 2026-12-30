@@ -1,5 +1,6 @@
 mod audio;
 mod game_window;
+mod notes;
 mod net;
 mod plugins;
 
@@ -183,7 +184,9 @@ pub fn run() {
             game_window::move_game_window,
             game_window::hide_game_window,
             game_window::restore_game_window,
-            game_window::focus_game_window
+            game_window::focus_game_window,
+            notes::set_notes_window,
+            notes::resize_notes_window
         ])
         .build(tauri::generate_context!())
         .expect("error while building OasisBot Hub");

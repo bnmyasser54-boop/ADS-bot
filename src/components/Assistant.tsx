@@ -16,6 +16,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
+import { emit } from "@tauri-apps/api/event";
 import { toast } from "sonner";
 
 import type { BotData } from "@/lib/bridge/data";
@@ -42,6 +43,8 @@ interface AssistantProps {
   onOpenChange: (open: boolean) => void;
   onNavigate: (view: View) => void;
   onRun: (command: BotCommand) => void;
+  /** The notes window is open, so notes go there instead of a toast. */
+  notesWindow?: boolean;
 }
 
 const KIND_ICON: Record<InsightKind, LucideIcon> = {
@@ -104,6 +107,7 @@ export function Assistant({
   onOpenChange,
   onNavigate,
   onRun,
+  notesWindow = false,
 }: AssistantProps) {
   const { insights, snapshot } = useAssistantInsights({ connection, status, data, logs, settings });
   const [query, setQuery] = useState("");
@@ -130,12 +134,17 @@ export function Assistant({
     if (!newest || newest.at <= announcedAt.current) return;
     announcedAt.current = newest.at;
     if (!settings.announce) return;
+    if (notesWindow) {
+      // Its own window: visible over the embedded game too.
+      void emit("assistant-note", newest);
+      return;
+    }
     const options = { description: newest.detail };
     if (newest.tone === "success") toast.success(newest.title, options);
     else if (newest.tone === "warning") toast.warning(newest.title, options);
     else if (newest.tone === "danger") toast.error(newest.title, options);
     else toast(newest.title, options);
-  }, [insights, settings.announce]);
+  }, [insights, notesWindow, settings.announce]);
 
   useEffect(() => {
     if (!open) return;
