@@ -1,6 +1,5 @@
 mod audio;
 mod game_window;
-mod island;
 mod net;
 mod plugins;
 
@@ -184,11 +183,7 @@ pub fn run() {
             game_window::move_game_window,
             game_window::hide_game_window,
             game_window::restore_game_window,
-            game_window::focus_game_window,
-            island::set_island_window,
-            island::move_island_window,
-            island::resize_island_window,
-            island::hub_window_rect
+            game_window::focus_game_window
         ])
         .build(tauri::generate_context!())
         .expect("error while building OasisBot Hub");

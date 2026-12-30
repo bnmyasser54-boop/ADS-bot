@@ -7,7 +7,7 @@ import { AccountDialog, RemoveAccountDialog } from "@/components/AccountDialog";
 import { AccountTabs, type AccountSignal } from "@/components/AccountTabs";
 import { ActionsView } from "@/components/ActionsView";
 import { ConnectionDialog } from "@/components/ConnectionDialog";
-import { DynamicIsland } from "@/components/DynamicIsland";
+import { Assistant } from "@/components/Assistant";
 import { Header } from "@/components/Header";
 import { HubDashboard } from "@/components/HubDashboard";
 import { LogsView } from "@/components/LogsView";
@@ -39,10 +39,7 @@ import { useView } from "@/hooks/use-view";
 import { bridgeRequest, launchBotProcess } from "@/lib/bridge/transport";
 import type { BotCommand, GroundDrop } from "@/lib/bridge/types";
 import { COMMANDS } from "@/lib/commands";
-import { emit, listen } from "@tauri-apps/api/event";
-
-import { defaultIslandSettings } from "@/lib/island";
-import { setIslandWindow } from "@/lib/island-window";
+import { ASSISTANT_HOTKEY_LABELS, defaultAssistantSettings } from "@/lib/assistant";
 import type { View } from "@/lib/pages";
 import { defaultSoundAlertSettings, type SoundAlertSettings } from "@/lib/sound-alerts";
 import { cn } from "@/lib/utils";
@@ -336,67 +333,8 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
   );
   const setRecording = useCallback((enableLog: boolean) => void update({ log: { enableLog } }), [update]);
 
-  const island = account.island ?? defaultIslandSettings();
-  const islandVisible =
-    isTauri() &&
-    island.enabled &&
-    island.mode !== "off" &&
-    (island.scope === "all" || view === "actions");
-
-  // The island lives in its own always-on-top window, so it stays over the
-  // embedded game too. The Hub decides when it is there. When that window
-  // cannot open, the island is drawn inside the Hub instead.
-  const [islandWindow, setIslandWindowOpen] = useState<boolean | null>(null);
-  const islandWindowWarned = useRef(false);
-  useEffect(() => {
-    if (!isTauri()) return;
-    let alive = true;
-    void setIslandWindow(islandVisible).then((result) => {
-      if (!alive) return;
-      setIslandWindowOpen(result.ok);
-      if (!result.ok && islandVisible && !islandWindowWarned.current) {
-        islandWindowWarned.current = true;
-        toast.error("The island window couldn't open", {
-          description: result.error || undefined,
-        });
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, [islandVisible]);
-
-  // It always reads the current settings: the window itself opened once.
-  useEffect(() => {
-    if (!isTauri() || !islandVisible) return;
-    void emit("island-settings", island);
-  }, [island, islandVisible]);
-
-  // Dragged over the Hub window: keep the new spot, and make it free.
-  useEffect(() => {
-    if (!isTauri()) return;
-    let stop: (() => void) | undefined;
-    void listen<{ x: number; y: number }>("island-moved", (event) => {
-      onUpdate({ island: { ...island, position: "free", freeX: event.payload.x, freeY: event.payload.y } });
-    })
-      .then((unlisten) => {
-        stop = unlisten;
-      })
-      .catch(() => undefined);
-    return () => stop?.();
-  }, [island, onUpdate]);
-
-  // A line in the island that points at a page opens it here.
-  useEffect(() => {
-    if (!isTauri()) return;
-    let stop: (() => void) | undefined;
-    void listen<View>("island-navigate", (event) => navigate(event.payload))
-      .then((unlisten) => {
-        stop = unlisten;
-      })
-      .catch(() => undefined);
-    return () => stop?.();
-  }, [navigate]);
+  const assistant = account.assistant ?? defaultAssistantSettings();
+  const [assistantOpen, setAssistantOpen] = useState(false);
 
   const Menu = MENUS[view];
   // Both of these have a map that keeps moving, so they do without.
@@ -433,6 +371,8 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
               savedAt={bridge.savedAt}
               onRun={handleRun}
               onManageConnection={manageConnection}
+              onOpenAssistant={() => setAssistantOpen(true)}
+              assistantHotkey={ASSISTANT_HOTKEY_LABELS[assistant.hotkey]}
               onLaunch={isTauri() && !connected ? () => void launchBot() : undefined}
               launching={launching}
               gameControls={
@@ -534,17 +474,17 @@ function AccountApp({ account, onUpdate, onSummary, suspendGame }: AccountAppPro
           <BottomNav view={view} />
         </div>
 
-        {islandVisible && islandWindow === false && (
-          <DynamicIsland
-            settings={island}
-            connection={connection}
-            status={status}
-            data={data}
-            logs={logs}
-            onNavigate={navigate}
-            onCommand={handleRun}
-          />
-        )}
+        <Assistant
+          settings={assistant}
+          connection={connection}
+          status={status}
+          data={data}
+          logs={logs}
+          open={assistantOpen}
+          onOpenChange={setAssistantOpen}
+          onNavigate={navigate}
+          onRun={handleRun}
+        />
 
         <ConnectionDialog
           open={connectionOpen}

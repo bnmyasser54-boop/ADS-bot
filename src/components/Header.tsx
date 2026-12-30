@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, Check, Loader2, MonitorDown, MonitorUp, MousePointer2, Plug, Rocket, Unplug } from "lucide-react";
+import { Activity, Check, Loader2, MonitorDown, MonitorUp, MousePointer2, Plug, Rocket, Sparkles, Unplug } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { CommandButton } from "@/components/CommandButton";
@@ -52,6 +52,10 @@ interface HeaderProps {
   onLaunch?: () => void;
   launching?: boolean;
   gameControls?: GameHeaderControls;
+  /** Opens the assistant palette. */
+  onOpenAssistant?: () => void;
+  /** The keys that open it, shown on the button. */
+  assistantHotkey?: string;
   nativeStatusOpen?: boolean;
   onNativeStatusOpenChange?: (open: boolean) => void;
 }
@@ -67,6 +71,8 @@ export function Header({
   onLaunch,
   launching = false,
   gameControls,
+  onOpenAssistant,
+  assistantHotkey,
   nativeStatusOpen = false,
   onNativeStatusOpenChange,
 }: HeaderProps) {
@@ -147,6 +153,24 @@ export function Header({
               <span className="max-xl:hidden">Focus game</span>
             </Button>
           </>
+        )}
+        {onOpenAssistant && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onOpenAssistant}
+            aria-label="Open the assistant"
+            title={`Open the assistant (${assistantHotkey ?? "Ctrl + K"})`}
+            className="gap-2 max-sm:px-2"
+          >
+            <Sparkles />
+            <span className="max-lg:hidden">Assistant</span>
+            {assistantHotkey && (
+              <kbd className="hidden rounded border px-1 text-[10px] text-muted-foreground xl:inline">
+                {assistantHotkey}
+              </kbd>
+            )}
+          </Button>
         )}
         <Button
           variant="ghost"

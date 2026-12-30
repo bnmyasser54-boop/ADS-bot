@@ -3,14 +3,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BotData } from "@/lib/bridge/data";
 import type { ConnectionState, HubStatus, LogEntry } from "@/lib/bridge/types";
 import { formatNumber } from "@/lib/format";
-import type { Insight, IslandSettings, IslandSnapshot } from "@/lib/island";
+import type { AssistantSettings, AssistantSnapshot, Insight } from "@/lib/assistant";
 
-interface IslandInput {
+interface AssistantInput {
   connection: ConnectionState;
   status: HubStatus | null;
   data: BotData | null;
   logs: LogEntry[];
-  settings: IslandSettings;
+  settings: AssistantSettings;
 }
 
 interface Previous {
@@ -46,7 +46,7 @@ type Emit = (
  * since the last look, and what is worth doing about it. A line with the same
  * key is not repeated before its cooldown runs out.
  */
-export function useIslandInsights({ connection, status, data, logs, settings }: IslandInput) {
+export function useAssistantInsights({ connection, status, data, logs, settings }: AssistantInput) {
   const [insights, setInsights] = useState<Insight[]>([]);
   const previous = useRef<Previous | null>(null);
   const announced = useRef(new Map<string, number>());
@@ -539,7 +539,7 @@ export function useIslandInsights({ connection, status, data, logs, settings }: 
   }, [connection, data?.chat, emit, settings.mentions, status?.character?.name]);
 
   // ------------------------------------------------------------ the numbers
-  const snapshot: IslandSnapshot = {
+  const snapshot: AssistantSnapshot = {
     character: status?.character?.name ?? null,
     level: status?.character?.level ?? 0,
     hpRatio: data?.vitals && data.vitals.maxHp > 0 ? data.vitals.hp / data.vitals.maxHp : 0,
